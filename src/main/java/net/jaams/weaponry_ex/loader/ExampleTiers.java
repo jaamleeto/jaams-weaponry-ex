@@ -66,6 +66,7 @@ public final class ExampleTiers {
 
                     "properties": {
                         "color": "#B47BFF",
+                        "handle_color": "#2E2440",
                         "durability": 1800,
                         "speed": 7.5,
                         "attack_damage_bonus": 2.0,
@@ -110,6 +111,16 @@ public final class ExampleTiers {
                         }
                     },
 
+                    "textures": {
+                        "weapons": {
+                            "*": {
+                                "icon": "",
+                                "handheld": "",
+                                "tint_handle": true
+                            }
+                        }
+                    },
+
                     "tooltip": {
                         "lines": [
                             "Forged out of %material%.",
@@ -122,6 +133,7 @@ public final class ExampleTiers {
                     },
 
                     "on_hit": {
+                        "affect_materials": false,
                         "fire": {
                             "enabled": true,
                             "chance": 1.0,
@@ -281,6 +293,13 @@ public final class ExampleTiers {
 
                     "properties": {
                         "color": "#B4B4DC",
+                        "handle_color": "#4A3326",
+                        "dyeable": true,
+                        "dye_layer": "material",
+                        "glint": "default",
+                        "emissive": "none",
+                        "trail_color": "#E0E0FF",
+                        "name_color": "#C8C8F0",
                         "durability": 1800,
                         "speed": 7.5,
                         "attack_damage_bonus": 2.0,
@@ -337,6 +356,73 @@ public final class ExampleTiers {
                         }
                     },
 
+                    "weapon_stats": {
+                        "katana": {
+                            "attack_damage": 11,
+                            "attack_speed": 1.8,
+                            "durability": 2000,
+                            "dyeable": false,
+                            "attributes": [
+                                { "attribute": "forge:entity_reach", "amount": 0.5, "operation": "addition", "slot": "mainhand" }
+                            ]
+                        }
+                    },
+
+                    "attributes": [
+                        { "attribute": "minecraft:generic.movement_speed", "amount": 0.05, "operation": "multiply_base", "slot": "mainhand" }
+                    ],
+
+                    "on_crit": {
+                        "lightning": { "enabled": true, "chance": 0.2, "show_tooltip": true }
+                    },
+
+                    "on_kill": {
+                        "lifesteal": { "enabled": true, "amount": 4.0, "chance": 1.0, "show_tooltip": true }
+                    },
+
+                    "while_held": [
+                        { "effect": "minecraft:haste", "amplifier": 0, "slot": "mainhand", "particles": false, "icon": true }
+                    ],
+
+                    "on_use": {
+                        "enabled": false,
+                        "ability": "dash", "cooldown": 60, "power": 1.0, "sneak": true, "durability_cost": 1,
+                        "sound": { "sound": "minecraft:entity.player.attack.sweep", "pitch": 1.4 },
+                        "particle": "minecraft:cloud"
+                    },
+
+                    "fx": {
+                        "hit_sound": { "sound": "minecraft:block.amethyst_block.hit", "volume": 0.6, "pitch": 1.4 },
+                        "crit_sound": { "sound": "minecraft:block.amethyst_block.chime", "volume": 0.8 },
+                        "held_particle": { "particle": "minecraft:end_rod", "rate": 0.05, "spread": 0.3 }
+                    },
+
+                    "spawn": [
+                        { "entities": ["minecraft:zombie", "#minecraft:skeletons"], "chance": 0.03, "weapons": ["*"], "drop_chance": 0.085 }
+                    ],
+
+                    "loot": [
+                        { "tables": ["minecraft:chests/simple_dungeon"], "chance": 0.1, "weapons": ["dagger", "katana"], "damage_min": 0.2, "damage_max": 0.7 }
+                    ],
+
+                    "textures": {
+                        "weapons": {
+                            "*": {
+                                "handle_color": "#4A3326"
+                            },
+                            "katana": {
+                                "color": "#E0E0FF",
+                                "handle_color": "#8A1E1E"
+                            },
+                            "greatsword": {
+                                "material": "custom:example_greatsword_blade",
+                                "tint_material": false
+                            }
+                        },
+                        "heavy_material": "",
+                        "double_material": ""
+                    },
+
                     "tooltip": {
                         "lines": [
                             "Forged out of %material%.",
@@ -349,6 +435,7 @@ public final class ExampleTiers {
                     },
 
                     "on_hit": {
+                        "affect_materials": false,
                         "fire": {
                             "enabled": true,
                             "chance": 1.0,

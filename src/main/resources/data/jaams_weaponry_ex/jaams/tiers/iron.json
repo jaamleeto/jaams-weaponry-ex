@@ -1,0 +1,113 @@
+{
+    "id": "iron",
+    "display_name": "Iron",
+    "base_mod": true,
+    "enabled": true,
+    "properties": {
+        "color": "#D8D8D8",
+        "original_look": true,
+        "durability": 200,
+        "speed": 6.0,
+        "attack_damage_bonus": -1.0,
+        "harvest_level": 2,
+        "enchantability": 14,
+        "repair_item": "minecraft:iron_ingot",
+        "rarity": "common",
+        "fire_resistant": false,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "machete": {
+            "durability": 250
+        },
+        "katar": {
+            "durability": 250
+        },
+        "sickle": {
+            "durability": 250
+        },
+        "longsword": {
+            "durability": 300
+        },
+        "zweihander": {
+            "durability": 320
+        },
+        "greatsword": {
+            "durability": 350
+        },
+        "broadsword": {
+            "durability": 375
+        },
+        "butterfly_sword": {
+            "durability": 250
+        },
+        "hook_sword": {
+            "durability": 250
+        },
+        "scythe": {
+            "durability": 250
+        },
+        "twinblade": {
+            "durability": 250,
+            "attack_damage": 4.0
+        },
+        "saw_cleaver": {
+            "durability": 250
+        },
+        "saw_cleaver_unfolded": {
+            "durability": 250
+        },
+        "buster_sword": {
+            "durability": 450
+        },
+        "battle_axe": {
+            "durability": 250
+        },
+        "hammer": {
+            "durability": 450
+        },
+        "greathammer": {
+            "durability": 550
+        },
+        "scattergun": {
+            "durability": 350,
+            "enchantability": 14
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "saw_cleaver_unfolded",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "scattergun"
+        ],
+        "base_tags": false
+    }
+}

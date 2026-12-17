@@ -1,0 +1,22 @@
+{
+  "parent": "jaams_weaponry_ex:item/base_flat_bow",
+  "loader": "forge:separate_transforms",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_flat_bow_0",
+    "layer1": "jaams_weaponry_ex:item/base_flat_bow_1"
+  },
+  "base": {
+    "parent": "jaams_weaponry_ex:item/base_flat_bow_pulling_2_handheld"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "jaams_weaponry_ex:item/base_flat_bow_pulling_2_gui"
+    },
+    "ground": {
+      "parent": "jaams_weaponry_ex:item/base_flat_bow_pulling_2_gui"
+    },
+    "fixed": {
+      "parent": "jaams_weaponry_ex:item/base_flat_bow_pulling_2_gui"
+    }
+  }
+}

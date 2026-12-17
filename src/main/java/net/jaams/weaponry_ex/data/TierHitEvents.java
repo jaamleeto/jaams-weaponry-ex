@@ -20,7 +20,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 public final class TierHitEvents {
 
     private static final Set<String> ALLOWED_NAMESPACES = Set.of(
-            JaamsWeaponryExMod.BASE_NAMESPACE, JaamsWeaponryExMod.ITEM_NAMESPACE);
+            JaamsWeaponryExMod.BASE_NAMESPACE, JaamsWeaponryExMod.ITEM_NAMESPACE, "jaams_weaponry_cc", "jaams_weaponry_ma");
 
     private static boolean applying;
 
@@ -29,6 +29,8 @@ public final class TierHitEvents {
 
     public static void register() {
         MinecraftForge.EVENT_BUS.register(TierHitEvents.class);
+        MinecraftForge.EVENT_BUS.register(TierTriggers.class);
+        MinecraftForge.EVENT_BUS.register(TierAbilities.class);
     }
 
     @SubscribeEvent

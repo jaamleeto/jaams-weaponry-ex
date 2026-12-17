@@ -5,6 +5,8 @@ import java.util.List;
 
 public class OnHit {
 
+    public boolean affect_materials = false;
+
     public FireEffect fire = new FireEffect();
 
     public List<StatusEffectHit> status = new ArrayList<>();

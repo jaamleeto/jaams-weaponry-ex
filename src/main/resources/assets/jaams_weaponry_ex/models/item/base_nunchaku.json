@@ -1,0 +1,21 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_nunchaku_0",
+    "layer1": "jaams_weaponry_ex:item/base_nunchaku_1"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "jaams_weaponry:nunchaku_pulling": 0
+      },
+      "model": "jaams_weaponry_ex:item/base_nunchaku_idle"
+    },
+    {
+      "predicate": {
+        "jaams_weaponry:nunchaku_pulling": 1
+      },
+      "model": "jaams_weaponry_ex:item/base_nunchaku_active"
+    }
+  ]
+}

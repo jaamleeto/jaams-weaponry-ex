@@ -1,0 +1,60 @@
+{
+    "id": "diamond",
+    "display_name": "Diamond",
+    "base_mod": true,
+    "enabled": true,
+    "properties": {
+        "color": "#4AEDD9",
+        "original_look": true,
+        "durability": 1461,
+        "speed": 8.0,
+        "attack_damage_bonus": 0.0,
+        "harvest_level": 3,
+        "enchantability": 10,
+        "repair_item": "minecraft:diamond",
+        "rarity": "common",
+        "fire_resistant": false,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "shotgun": {
+            "durability": 1661,
+            "enchantability": 10
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "shotgun"
+        ],
+        "base_tags": false
+    }
+}

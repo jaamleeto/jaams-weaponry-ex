@@ -1,0 +1,63 @@
+{
+    "id": "electrum",
+    "display_name": "Electrum",
+    "base_mod": true,
+    "enabled": true,
+    "properties": {
+        "color": "#E8D36B",
+        "original_look": true,
+        "durability": 1820,
+        "speed": 10.0,
+        "attack_damage_bonus": 2.0,
+        "harvest_level": 4,
+        "enchantability": 18,
+        "repair_item": "#jaams_weaponry:ingredient/electrum_ingot",
+        "rarity": "common",
+        "fire_resistant": false,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "twinblade": {
+            "attack_damage": 9.0
+        },
+        "shotgun": {
+            "durability": 1820,
+            "enchantability": 18
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "shotgun"
+        ],
+        "base_tags": false
+    }
+}

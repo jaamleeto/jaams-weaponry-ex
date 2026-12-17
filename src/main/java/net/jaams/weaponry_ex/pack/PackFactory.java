@@ -23,6 +23,7 @@ import net.minecraft.server.packs.repository.PackSource;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +60,13 @@ public final class PackFactory {
                 "pack.jaams_weaponry_ex.description", JaamsWeaponryExMod.ITEM_NAMESPACE);
 
         Map<String, JsonObject> langs = new LinkedHashMap<>();
+        // The base mod's tiers taken over: their weapons' models and names go in its namespace.
+        resources.allowNamespace(JaamsWeaponryExMod.BASE_NAMESPACE);
+        Map<String, JsonObject> baseLangs = new LinkedHashMap<>();
+        // The textures of config/jaams/weaponry_ex/textures, used as "custom:<name>".
+        for (Map.Entry<String, byte[]> texture : CustomTextures.forPack().entrySet()) {
+            resources.put(ResourceLocation.tryBuild(JaamsWeaponryExMod.ITEM_NAMESPACE, texture.getKey()), texture.getValue());
+        }
         for (TierEntry tier : TieredItems.entries()) {
             TierDefinition def = tier.definition();
             String base = def.id;
@@ -71,6 +79,10 @@ public final class PackFactory {
             int modelCount = 0;
 
             for (WeaponSpec weapon : def.weapons()) {
+                if (def.base_mod) {
+                    modelCount += baseWeapon(resources, baseLangs, tier, weapon);
+                    continue;
+                }
                 modelCount += generateWeaponModels(resources, langs, tier, base, weapon);
             }
 
@@ -102,11 +114,49 @@ public final class PackFactory {
             resources.put(ResourceLocation.tryBuild(JaamsWeaponryExMod.ITEM_NAMESPACE,
                     "lang/" + entry.getKey() + ".json"), GSON.toJson(entry.getValue()));
         }
+        for (Map.Entry<String, JsonObject> entry : baseLangs.entrySet()) {
+            // Only the names changed here: the mod's own language files keep the rest (a pack's lang merges). The key
+            // is "namespace/code".
+            String key = entry.getKey();
+            resources.put(ResourceLocation.tryBuild(key.substring(0, key.indexOf('/')),
+                    "lang/" + key.substring(key.indexOf('/') + 1) + ".json"), GSON.toJson(entry.getValue()));
+        }
 
         JaamsWeaponryExMod.LOGGER.debug("Client pack built for {} tier(s) with {} resources",
                 TieredItems.entries().size(), resources.size());
         TierDiagnostics.finish(false);
         return wrap("jaams_weaponry_ex_models", resources, DESCRIPTION_KEY, PackType.CLIENT_RESOURCES);
+    }
+
+    /**
+     * A weapon of a base mod tier: one it had keeps its model and name unless they are changed here (a look of this
+     * mod, names of its own); one added to it gets them in the base mod's namespace.
+     */
+    private static int baseWeapon(GeneratedPack resources, Map<String, JsonObject> langs, TierEntry tier, WeaponSpec weapon) {
+        TierDefinition def = tier.definition();
+        String itemName = def.id + "_" + weapon.registryName();
+        String baseName = def.baseName(weapon.registryName());
+        String namespace = def.baseNamespace();
+        boolean had = net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(def, weapon.registryName());
+        if (!had || !def.properties.original_look) {
+            // This mod's model (in its namespace, with its textures), and the base mod's id pointing to it.
+            generateWeaponModels(resources, new LinkedHashMap<>(), tier, def.id, weapon);
+            JsonObject pointer = new JsonObject();
+            pointer.addProperty("parent", JaamsWeaponryExMod.ITEM_NAMESPACE + ":item/" + itemName);
+            resources.put(ResourceLocation.tryBuild(namespace, "models/item/" + baseName + ".json"),
+                    GSON.toJson(pointer));
+        }
+        Set<String> codes = new LinkedHashSet<>(def.translations.keySet());
+        codes.addAll(def.nameOverrideCodes(weapon));
+        if (!had) {
+            codes.addAll(languagesOf(tier));
+        }
+        for (String code : codes) {
+            JsonObject lang = langs.computeIfAbsent(namespace + "/" + code, k -> new JsonObject());
+            lang.addProperty("item." + namespace + "." + baseName,
+                    weaponLabel(def, code, weapon, label(tier, code)));
+        }
+        return 1;
     }
 
     private static int generateWeaponModels(GeneratedPack resources, Map<String, JsonObject> langs,
@@ -135,7 +185,8 @@ public final class PackFactory {
         }
         resources.put(ResourceLocation.tryBuild(JaamsWeaponryExMod.ITEM_NAMESPACE,
                 "item_skins/" + itemName + ".json"),
-                ItemSkinSource.forTier(weapon.registryName(), tier.definition().getColor()));
+                ItemSkinSource.forTier(weapon.registryName(), tier.definition().look(weapon).color(),
+                        tier.definition().look(weapon).trailColor()));
         for (String code : languagesOf(tier)) {
             JsonObject lang = langs.computeIfAbsent(code, k -> new JsonObject());
             lang.addProperty("item." + JaamsWeaponryExMod.ITEM_NAMESPACE + "." + itemName,
@@ -157,7 +208,7 @@ public final class PackFactory {
             TierDefinition def = tier.definition();
             String base = def.id;
             tierIds.add(base);
-            boolean intoBase = def.tier.base_tags;
+            boolean intoBase = def.tier.base_tags || def.base_mod;
 
             for (WeaponSpec weapon : def.weapons()) {
                 processWeapon(resources, ownTags, intoBase ? baseTags : null, customTags, def, base,
@@ -167,6 +218,12 @@ public final class PackFactory {
             processTierTag(customTags, def);
             RecipeFactory.add(resources, tier);
         }
+
+        // Dyeing: in place of the base mod's dye recipe, the same one minding each weapon's "dyeable".
+        JsonObject dye = new JsonObject();
+        dye.addProperty("type", JaamsWeaponryExMod.MODID + ":dyeable");
+        dye.addProperty("category", "misc");
+        resources.put(ResourceLocation.tryBuild(BASE_DATA, "recipes/dyeable_recipe.json"), GSON.toJson(dye));
 
         JsonArray tabEntries = buildTabEntries(TieredItems.entries(), JaamsWeaponryExMod.ITEM_NAMESPACE);
 
@@ -218,7 +275,14 @@ public final class PackFactory {
             Map<String, JsonArray> baseTags, Map<String, Map<String, LinkedHashSet<String>>> customTags,
             TierDefinition def, String base, WeaponSpec weapon) {
         String itemName = base + "_" + weapon.registryName();
-        String item = JaamsWeaponryExMod.ITEM_NAMESPACE + ":" + itemName;
+        String item = net.jaams.weaponry_ex.registry.TieredItems.itemId(def, weapon.registryName());
+        if (def.base_mod && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(def, weapon.registryName())) {
+            // One of the base mod's own weapons: it has its tags and data already; only the file's own tags.
+            for (String tag : def.tags.tagsFor(weapon)) {
+                addCustomTag(customTags, tag, item);
+            }
+            return;
+        }
         List<String> tags = new ArrayList<>();
         tags.add(weapon.tag());
         tags.addAll(WeaponSpec.EXTRA_TAGS.getOrDefault(weapon.name(), List.of()));
@@ -359,48 +423,73 @@ public final class PackFactory {
     }
 
     static JsonArray buildTabEntries(List<TierEntry> tiers, String namespace) {
-        TabChain chain = new TabChain("jaams_weaponry:double_netherite_ingot");
+        String defaultAnchor = "jaams_weaponry:double_netherite_ingot";
+
+        List<String> anchors = new ArrayList<>();
+        List<List<String>> blocks = new ArrayList<>();
+        Map<String, Integer> producers = new HashMap<>();
+
         for (TierEntry tier : tiers) {
             String anchor = tier.definition().tier.tab_insert_after != null
                     && !tier.definition().tier.tab_insert_after.isBlank()
                     ? tier.definition().tier.tab_insert_after.trim()
-                    : "jaams_weaponry:double_netherite_ingot";
-            chain.setAnchor(anchor);
+                    : defaultAnchor;
+
             Set<String> owned = new LinkedHashSet<>();
             for (WeaponSpec spec : tier.definition().weapons()) {
                 owned.add(spec.name());
             }
 
+            List<String> items = new ArrayList<>();
             for (String weapon : WeaponSpec.TAB_ORDER) {
                 WeaponSpec spec = WeaponSpec.byName(weapon);
                 if (spec == null || !owned.contains(spec.name())) {
                     continue;
                 }
-                chain.add(namespace + ":" + tier.definition().id + "_" + spec.registryName());
+                if (tier.definition().base_mod && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(
+                        tier.definition(), spec.registryName())) {
+                    continue;
+                }
+                items.add(net.jaams.weaponry_ex.registry.TieredItems.itemId(tier.definition(), spec.registryName()));
             }
 
             if (tier.definition().hasMaterials()) {
-                chain.add(namespace + ":" + tier.definition().heavyMaterialName());
-                chain.add(namespace + ":" + tier.definition().doubleMaterialName());
+                items.add(namespace + ":" + tier.definition().heavyMaterialName());
+                items.add(namespace + ":" + tier.definition().doubleMaterialName());
+            }
+
+            int index = blocks.size();
+            anchors.add(anchor);
+            blocks.add(items);
+            for (String item : items) {
+                producers.put(item, index);
             }
         }
-        return chain.entries();
+
+        JsonArray entries = new JsonArray();
+        boolean[] emitted = new boolean[blocks.size()];
+        for (int i = 0; i < blocks.size(); i++) {
+            appendTabBlock(i, anchors, blocks, producers, emitted, entries);
+        }
+        return entries;
     }
 
-    private static final class TabChain {
+    private static void appendTabBlock(int index, List<String> anchors, List<List<String>> blocks,
+            Map<String, Integer> producers, boolean[] emitted, JsonArray entries) {
+        if (emitted[index]) {
+            return;
+        }
+        emitted[index] = true;
 
-        private final JsonArray entries = new JsonArray();
-        private String anchor;
-
-        TabChain(String anchor) {
-            this.anchor = anchor;
+        String anchor = anchors.get(index);
+        if (anchor != null && !anchor.isEmpty()) {
+            Integer dependency = producers.get(anchor);
+            if (dependency != null && dependency != index) {
+                appendTabBlock(dependency, anchors, blocks, producers, emitted, entries);
+            }
         }
 
-        void setAnchor(String anchor) {
-            this.anchor = anchor;
-        }
-
-        void add(String item) {
+        for (String item : blocks.get(index)) {
             JsonObject entry = new JsonObject();
             entry.addProperty("item", item);
             if (anchor != null && !anchor.isEmpty()) {
@@ -408,10 +497,6 @@ public final class PackFactory {
             }
             entries.add(entry);
             anchor = item;
-        }
-
-        JsonArray entries() {
-            return entries;
         }
     }
 
@@ -462,11 +547,7 @@ public final class PackFactory {
     }
 
     private static String label(TierDefinition def, String code) {
-        if ("en_us".equals(code)) {
-            return def.display_name;
-        }
-        String translated = def.translations.get(code);
-        return translated == null ? def.display_name : translated;
+        return def.displayNameFor(code);
     }
 
     private static String weaponLabel(TierDefinition def, String code, WeaponSpec weapon, String tierLabel) {

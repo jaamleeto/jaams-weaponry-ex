@@ -12,3 +12,92 @@ Jaam's Weaponry: Extended serves as an official expansion framework for Jaam's W
 - Forge 47.x
 - Jaam's Weaponry
 - Java 17
+
+## Handle colour and your own textures
+
+Every weapon has two layers: the material (layer 0, tinted with `properties.color`) and the handle (layer 1).
+
+- `properties.handle_color` tints the handle of every weapon of the file (the default handle is turned into grey shades first, so the colour shows evenly). Leave it out to keep the handles as drawn.
+- `textures.weapons` changes the look per weapon (`"*"` is every weapon; a weapon's own entry goes on top of it):
+
+```json
+"textures": {
+    "weapons": {
+        "*":          { "handle_color": "#2B1D14" },
+        "katana":     { "icon": "custom:frost_katana" },
+        "greatsword": { "material": "custom:ember_blade", "handle_color": "#2B2B2B" }
+    },
+    "heavy_material": "custom:heavy_amethyst",
+    "double_material": "custom:double_amethyst"
+}
+```
+
+A weapon entry takes `color`, `handle_color`, `material`, `handle`, `icon` (the whole inventory icon), `handheld_material`, `handheld_handle`, `handheld` (the big 32 x 32 in-hand model of the weapons that have one), `tint_material` and `tint_handle` (by default the default textures are tinted and your own are drawn as they are).
+
+A texture is `custom:<name>`, a PNG of `config/jaams/weaponry_ex/textures` (subfolders allowed, `.mcmeta` animations kept), or the id of a texture of any mod or resource pack under `textures/item` or `textures/block` (`mymod:item/frost_katana`). Everything can be set in the Textures section of the Tier Editor and the Weapon Editor, which preview it live.
+
+## Numbers per weapon, attributes and more triggers
+
+- `weapon_stats` gives single weapons numbers of their own (`"*"` for every weapon): `attack_damage` and `attack_speed` (the numbers the tooltip shows), `durability`, `enchantability`, `dyeable` and `attributes`.
+- `attributes` (every weapon) and `weapon_stats.<weapon>.attributes` add attribute modifiers while the weapon is held: `{ "attribute": "forge:entity_reach", "amount": 0.5, "operation": "addition", "slot": "mainhand" }` (`operation`: `addition`, `multiply_base`, `multiply_total`; `slot`: `mainhand`, `offhand`).
+- `on_kill` takes the same effects as `on_hit`, and each effect of `on_hit` can be `critical_only` (the older `on_crit` still works); `while_held` is a list of effects the holder has while holding the weapon (`effect`, `amplifier`, `slot`: `mainhand`/`offhand`/`either`, `particles`, `icon`).
+- `spawn`: mobs that may spawn holding a weapon of the tier (`entities` with ids or `#tags`, `chance`, `weapons`, `drop_chance`). `loot`: loot tables the weapons are added to (`tables`, `chance`, `weapons`, `damage_min`/`damage_max` for worn weapons).
+
+## Look and dyeing
+
+`properties` also takes `glint` (`default`, `always`, `never`), `emissive` (`none`, `material`, `handle`, `both`: those layers glow in the dark), `trail_color` (the Epic Fight trail), `dyeable` (true by default) and `dye_layer` (`material` or `handle`: what a dye colours). Weapons are dyed at a crafting table with dyes, as the gauntlets of Jaam's Weaponry; the mod's dye recipe takes the place of the base mod's one so that `"dyeable": false` is respected (the base mod's items are dyed as before).
+
+## Palettes, masks and the name
+
+- `properties.palette` (and `textures.weapons.<weapon>.palette`): two to six colours from the darkest to the lightest; each shade of the default material texture takes the colour at its place, as armour trims do, in place of the plain `color`. `handle_palette` does the same for the handle. The editor has ready palettes and takes one from any item's texture.
+- `textures.weapons.<weapon>.mask` and `handheld_mask`: which pixel of the default textures is `m` material, `h` handle, `d` decoration (drawn as it is, never tinted) or `.` removed, a row of characters per row of pixels. The editor's **Edit mask...** paints them on the weapon.
+- `properties.name_color` and `name_style` (`bold`, `italic`, `underline`...): the colour and style of the name, in place of the rarity's colour. The rarity is now read while the game runs too.
+
+## Right click, sounds and particles
+
+- `on_use`: what a right click does, then a cooldown (`ability`: `dash`, `leap`, `projectile`, `shockwave`, `heal`, `effect`; `cooldown` in ticks, `power`, `damage`, `radius`, `projectile`, `effect`/`amplifier`/`duration`, `heal`, `durability_cost`, `sneak` to keep the weapon's own right click while standing, `sound`, `particle`). A shockwave also applies the weapon's `on_hit` effects to every mob it reaches.
+- `fx`: `hit_sound`, `crit_sound`, `kill_sound`, `equip_sound` (`{ "sound": "...", "volume": 1, "pitch": 1, "pitch_variation": 0.1 }`) and `held_particle` (`particle`, `rate` per tick, `spread`), drawn around the hand of every player holding the weapon.
+
+## Upgrades from your own tiers
+
+`tier.base_tier` names a tier of Jaam's Weaponry (`diamond`) or one of the definitions of this mod (`ex:frost`, `jaams_weaponry_ex:frost`, or `frost` when the base mod has no tier of that name): with `"recipe_type": "smithing"` the weapons are upgraded from that tier's weapons, so tiers can be chained.
+
+## Jaam's Weaponry's own tiers
+
+The mod ships a definition for each tier of Jaam's Weaponry (wooden, stone, iron, golden, diamond, netherite, copper, rosegold, electrum, enderium, shinerite) with `"base_mod": true` and its exact numbers (per weapon where the base mod has its own). The base mod (and each addon below) no longer registers the weapons of those tiers: this mod registers its own items under the same ids, so worlds, recipes, tags, the original textures and models, the mod's data (Epic Fight capabilities...) and its code that uses those ids keep working, and the items read the definition like any other tier: numbers, attributes, effects, right click, sounds, names, recipes, loot and spawns are editable in the Tier Editor.
+
+- `properties.original_look` (on by default) keeps the base mod's textures; off, the weapons take this mod's look (colour, palette, masks, textures of your own).
+- Weapons added to a base tier (in the preview, right click) are new items in its namespace (`jaams_weaponry:diamond_pistol`).
+- Weapons left out: with `tier.left_out` `"hide"` (the default) they still exist, for the worlds that have them, but lose their recipes and leave the creative tab, JEI and the suggestions of `/give`; with `"remove"` they are not registered at all (worlds lose them; the base mod's tags that list them skip them instead of failing).
+- The tiers of two addons can be edited the same way, when they are installed: Silver and Necromium of *Jaam's Weaponry: Caverns and Chasms Addon* (`jaams_weaponry_cc`), and Dark Metal, Forgotten Steel and Vintage Alloy of *Jaam's Weaponry: Moongose Addon* (`jaams_weaponry_ma`). Their files say which mod they are from with `"base_namespace"`, and `"base_prefix"` when the weapons are named differently from the id (`"vintage"` for `jaams_weaponry_ma:vintage_katana`). A tier of an addon that is not installed is not loaded, and one whose material mod is missing (each file lists it in `conditions`) is skipped.
+- Every weapon of a tier is made this way, guns included. The few with a class of their own (the Netherite and Enderium shotguns, and the Necromium and Dark Metal ones of the addons) only added a melee attack that wears them when they hit: their files give them that attack damage and speed, and a gun with an attack damage of its own loses durability on each hit as those did. The heavier weapons are repaired with the tier's double or heavy material, as in the original mods.
+- "Reset" in the editor goes back to the shipped definition; turning the file off (`enabled: false`) or deleting its override gives the tier back to the base mod's items.
+
+## Recipes of single weapons
+
+`weapon_recipes.<weapon>` gives one weapon a recipe of its own in place of the file's: `"type": "shaped"` or `"shapeless"` with a 3 x 3 `grid` (items, `#tags`, `""` for empty, and `@raw`, `@double`, `@heavy` for the tier's material and its two material items) and a `count`; `"smithing"` with `template`, `base` and `addition`; or `"none"` for no recipe. The editor's Recipe section has the grid to fill (click a slot to pick, right click to empty) and shows the result.
+
+## More weapons for single weapon files
+
+The Weapon Editor can make single weapons of every other weapon of Jaam's Weaponry: rustic whip, nunchaku, bokken, tessen, royal sword, spear, rapier and axe, giant shuriken, pronged kunai, hunter's boomerang, war pick, flint hammer and mallet, sharp stone blade, the short, flat, compound, hunter's and royal bows and the hunter's, royal, great and stake crossbows. Each is the base mod's own item (its behaviour, animations and model) with the file's colour, numbers, effects and look; their grey textures are made from the base mod's. They have no recipe until one is given in Recipe.
+
+## Editor helpers
+
+- **+ New** starts empty, **from an item** (name, colour, recipe, repair item and numbers taken from the material: the numbers of the tier of the game or of a mod whose tools repair with it) or from a **template** (**Template** in the footer keeps the file in `config/jaams/weaponry_ex/templates`).
+- The button beside **+ New** edits many files at once: colour, palette, durability ×, damage +, rarity, glint...
+- **Fit to...** under the balance puts the tier's damage bonus, durability and enchantability between two tiers, equal to one, or a tenth past the strongest.
+- The Text section gives each weapon names of its own in every language (pick the weapon in the preview), and adds languages from the game's list.
+
+## Commands and servers
+
+`/jaams weaponry ex list | info <tier>` for everyone; `reload`, `validate [tier]`, `give <players> <tier> <weapon> [count]` and `export <tier>` for operators. `reload` reads the files again and applies what needs no restart, rebuilding recipes, tags and loot.
+
+When a player joins a server the tiers are compared: a tier missing on one side or made of other weapons disconnects the player with the list of what differs; the same weapons with other values only say so in the chat.
+
+## Applying without a restart
+
+Only what makes the items needs a restart: a new file, which weapons exist, `enabled`, the tier's durability, mining speed, damage bonus, harvest level, fire resistance, repair item, `weapon_stats.*.durability`, the creative tab and the smithing table. Everything else is applied from the editors with **Apply now** (effects, attributes, weapon damage and speed, colours and textures, recipes, tags and loot; the data part in singleplayer).
+
+## Sharing
+
+**Export** in the editors writes `config/jaams/weaponry_ex/exports/<id>.zip` with the file and its `custom:` textures, laid out like the config folder (unzip it into `config/` to install it). Dropping a zip or a JSON file on an editor imports it.

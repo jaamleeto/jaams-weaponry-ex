@@ -31,6 +31,11 @@ public final class TierDiagnostics {
         reports = List.copyOf(found);
     }
 
+    /** Every file read at startup, with its JSON and its issues: what the config screen lists. */
+    public static List<TierReport> reports() {
+        return reports;
+    }
+
     public static synchronized void finish(boolean checkTags) {
         if (finished) {
             return;

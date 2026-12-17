@@ -8,6 +8,43 @@ public class TierProperties {
 
     public String color = "#FFFFFF";
 
+    /** The colour of the handles (layer 1 of every weapon); none keeps them as they are drawn. */
+    public String handle_color;
+
+    /** Whether the weapons can be dyed at a crafting table, as the gauntlets of Jaam's Weaponry. */
+    public boolean dyeable = true;
+
+    /** What a dye colours: {@code material} (layer 0) or {@code handle} (layer 1). */
+    public String dye_layer = "material";
+
+    /** The enchantment glint: {@code default} (when enchanted), {@code always} or {@code never}. */
+    public String glint = "default";
+
+    /** What glows in the dark: {@code none}, {@code material}, {@code handle} or {@code both}. */
+    public String emissive = "none";
+
+    /** The colour of the Epic Fight trail; none uses the colour of the weapon. */
+    public String trail_color;
+
+    /**
+     * A palette in place of the plain colour on the default material texture: two to six colours from the darkest to the
+     * lightest, each shade of the texture taking the colour at its place, as the trims of armour do
+     * ({@code ["#2A1240", "#6B3FA0", "#B48CE8", "#F0E2FF"]}).
+     */
+    public java.util.List<String> palette;
+
+    /** The same for the default handle texture. */
+    public java.util.List<String> handle_palette;
+
+    /** The colour of the name ("#FFAA00"), in place of the colour of its rarity. */
+    public String name_color;
+
+    /** How the name is written: "bold", "italic", "underline", several with commas, or nothing. */
+    public String name_style;
+
+    /** A tier of the base mod: its weapons keep their own textures (no colour, palette or textures of this mod). */
+    public boolean original_look = true;
+
     public int durability = 1461;
 
     public float speed = 8.0F;
@@ -25,6 +62,14 @@ public class TierProperties {
     public String rarity = "common";
 
     private int parsedColor = Integer.MIN_VALUE;
+
+    /** The rarity is read on every tooltip: an unknown one is reported once. */
+    private transient boolean rarityWarned;
+
+    /** Forgets the colour read, after "color" was changed while the game runs. */
+    public void resetColor() {
+        parsedColor = Integer.MIN_VALUE;
+    }
 
     public int getColor() {
         if (parsedColor == Integer.MIN_VALUE) {
@@ -70,6 +115,10 @@ public class TierProperties {
         try {
             return Rarity.valueOf(value.toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException e) {
+            if (rarityWarned) {
+                return Rarity.COMMON;
+            }
+            rarityWarned = true;
             JaamsWeaponryExMod.LOGGER.warn("Unknown rarity '{}', expected one of {}. "
                     + "Falling back to 'common'.", rarity,
                     java.util.Arrays.toString(Rarity.values()));

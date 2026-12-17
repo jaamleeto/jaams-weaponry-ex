@@ -23,8 +23,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -75,8 +77,42 @@ public final class TierLoader {
         if (result.isEmpty() && reports.isEmpty()) {
             scanDevFolders(result, reports);
         }
+        checkTabAnchors(result, reports);
         LOGGER.debug("Tier scan: {} anchor(s) found, {} definition(s) parsed", anchorCount, result.size());
         return new Scan(List.copyOf(result), List.copyOf(reports));
+    }
+
+    private static void checkTabAnchors(List<TierDefinition> tiers, List<TierReport> reports) {
+        String namespace = JaamsWeaponryExMod.ITEM_NAMESPACE + ":";
+        Set<String> produced = new HashSet<>();
+        for (TierDefinition tier : tiers) {
+            if (!tier.enabled || tier.standalone) {
+                continue;
+            }
+            for (WeaponSpec spec : tier.weapons()) {
+                produced.add(namespace + tier.id + "_" + spec.registryName());
+            }
+            if (tier.hasMaterials()) {
+                produced.add(namespace + tier.heavyMaterialName());
+                produced.add(namespace + tier.doubleMaterialName());
+            }
+        }
+        for (TierReport report : reports) {
+            TierDefinition def = report.definition();
+            if (def == null || !def.enabled || def.standalone || report.skipped()) {
+                continue;
+            }
+            String anchor = def.tier.tab_insert_after;
+            if (anchor == null || anchor.isBlank()) {
+                continue;
+            }
+            anchor = anchor.trim();
+            if (!anchor.startsWith(namespace) || produced.contains(anchor)) {
+                continue;
+            }
+            report.warn("'tier.tab_insert_after' points at '" + anchor + "', which no enabled tier "
+                    + "creates, so these items are put at the end of the tab instead");
+        }
     }
 
     private static void readConfigFolder(String subpath, boolean standalone,
@@ -93,7 +129,7 @@ public final class TierLoader {
         return configCandidates(CONFIG_TIER);
     }
 
-    static List<Path> configCandidates(String subpath) {
+    public static List<Path> configCandidates(String subpath) {
         LinkedHashSet<Path> candidates = new LinkedHashSet<>();
         try {
             candidates.add(FMLPaths.CONFIGDIR.get().resolve(subpath).normalize());
@@ -251,6 +287,10 @@ public final class TierLoader {
             return;
         }
         if (standalone && !pinSingleWeapon(def, report)) {
+            return;
+        }
+        if (def.base_mod && !standalone && !ModList.get().isLoaded(def.baseNamespace())) {
+            report.skip("it is a tier of '" + def.baseNamespace() + "', which is not installed");
             return;
         }
         if (def.conditions != null && !def.conditions.matches()) {

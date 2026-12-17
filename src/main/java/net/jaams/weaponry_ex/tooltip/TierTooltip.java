@@ -59,14 +59,89 @@ public final class TierTooltip {
             int before = lines.size();
             effect.describe(lines);
             for (int i = before; i < lines.size(); i++) {
-                lines.set(i, withChance(lines.get(i), effect));
+                Component line = withChance(lines.get(i), effect);
+                if (effect.critical_only) {
+                    line = line.copy().append(Component.translatable("jaams_weaponry_ex.on_hit.critical_only")
+                            .withStyle(ChatFormatting.DARK_GRAY));
+                }
+                lines.set(i, line);
             }
         }
+        // The other triggers, each under its own heading: critical hits, kills, and what holding it gives.
+        trigger(lines, "jaams_weaponry_ex.trigger.on_crit", tier.on_crit, stack);
+        trigger(lines, "jaams_weaponry_ex.trigger.on_kill", tier.on_kill, stack);
+        held(lines, tier, stack);
+        use(lines, tier, stack);
         if (lines.isEmpty()) {
             return;
         }
         tooltip.add(Component.empty());
         tooltip.addAll(lines);
+    }
+
+    private static void trigger(List<Component> lines, String heading, net.jaams.weaponry_ex.data.OnHit trigger,
+            ItemStack stack) {
+        List<Component> own = new ArrayList<>();
+        for (HitEffectRef ref : TierHitEffects.eligible(trigger, stack)) {
+            HitEffect effect = ref.effect();
+            if (!effect.show_tooltip || !effect.canDescribe()) {
+                continue;
+            }
+            int before = own.size();
+            effect.describe(own);
+            for (int i = before; i < own.size(); i++) {
+                own.set(i, Component.literal(" ").append(withChance(own.get(i), effect)));
+            }
+        }
+        if (!own.isEmpty()) {
+            lines.add(Component.translatable(heading).withStyle(net.minecraft.ChatFormatting.GRAY));
+            lines.addAll(own);
+        }
+    }
+
+    /** The right click: "Right click: Dash (3 s)", "Sneak + right click: ..." */
+    private static void use(List<Component> lines, TierDefinition tier, ItemStack stack) {
+        net.jaams.weaponry_ex.data.UseAbility use = tier.on_use;
+        if (use == null || !use.show_tooltip || !use.applies(TierHitEffects.weaponOf(stack), stack)) {
+            return;
+        }
+        String seconds = use.cooldown % 20 == 0 ? String.valueOf(use.cooldown / 20)
+                : String.format(java.util.Locale.ROOT, "%.1f", use.cooldown / 20.0F);
+        lines.add(Component.translatable(use.sneak ? "jaams_weaponry_ex.on_use.sneak" : "jaams_weaponry_ex.on_use.click")
+                .withStyle(ChatFormatting.GRAY));
+        lines.add(Component.literal(" ").append(Component.translatable("jaams_weaponry_ex.on_use.line",
+                Component.translatable("jaams_weaponry_ex.ability." + use.kind()), seconds)
+                .withStyle(ChatFormatting.DARK_GREEN)));
+    }
+
+    private static void held(List<Component> lines, TierDefinition tier, ItemStack stack) {
+        if (tier.while_held == null || tier.while_held.isEmpty()) {
+            return;
+        }
+        String weapon = TierHitEffects.weaponOf(stack);
+        List<Component> own = new ArrayList<>();
+        for (net.jaams.weaponry_ex.data.HeldEffect held : tier.while_held) {
+            if (held == null || !held.enabled || !held.show_tooltip || !held.applies(weapon, stack)) {
+                continue;
+            }
+            net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(
+                    held.effect == null ? "" : held.effect.trim());
+            net.minecraft.world.effect.MobEffect effect = id == null ? null
+                    : net.minecraftforge.registries.ForgeRegistries.MOB_EFFECTS.getValue(id);
+            if (effect == null) {
+                continue;
+            }
+            net.minecraft.network.chat.MutableComponent name = effect.getDisplayName().copy();
+            if (held.amplifier > 0) {
+                name.append(" ").append(Component.translatable("enchantment.level." + (held.amplifier + 1)));
+            }
+            own.add(Component.literal(" ").append(name.withStyle(effect.isBeneficial()
+                    ? net.minecraft.ChatFormatting.BLUE : net.minecraft.ChatFormatting.RED)));
+        }
+        if (!own.isEmpty()) {
+            lines.add(Component.translatable("jaams_weaponry_ex.trigger.while_held").withStyle(net.minecraft.ChatFormatting.GRAY));
+            lines.addAll(own);
+        }
     }
 
     public static boolean isTranslationKey(String line) {
@@ -115,14 +190,14 @@ public final class TierTooltip {
 
     public static List<Component> arguments(TierDefinition tier) {
         List<Component> arguments = new ArrayList<>();
-        arguments.add(Component.literal(tier.display_name == null ? tier.id : tier.display_name));
+        arguments.add(Component.literal(tier.displayNameFor(activeLanguage())));
         arguments.add(Component.literal(tier.id));
         arguments.add(Component.literal(tier.materialWord()));
         return arguments;
     }
 
     public static String fill(String line, TierDefinition tier) {
-        return line.replace("%tier%", tier.display_name == null ? tier.id : tier.display_name)
+        return line.replace("%tier%", tier.displayNameFor(activeLanguage()))
                 .replace("%id%", tier.id)
                 .replace("%material%", tier.materialWord());
     }

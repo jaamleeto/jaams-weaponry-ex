@@ -1,0 +1,69 @@
+{
+    "id": "netherite",
+    "display_name": "Netherite",
+    "base_mod": true,
+    "enabled": true,
+    "properties": {
+        "color": "#6E5A5A",
+        "original_look": true,
+        "durability": 1931,
+        "speed": 9.0,
+        "attack_damage_bonus": 1.0,
+        "harvest_level": 4,
+        "enchantability": 15,
+        "repair_item": "minecraft:netherite_ingot",
+        "rarity": "common",
+        "fire_resistant": true,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "twinblade": {
+            "attack_damage": 8.0
+        },
+        "zweihander": {
+            "durability": 2131
+        },
+        "shotgun": {
+            "durability": 2131,
+            "enchantability": 15,
+            "attack_damage": 5.0,
+            "attack_speed": 1.6
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "saw_cleaver_unfolded",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "shotgun"
+        ],
+        "base_tags": false
+    }
+}

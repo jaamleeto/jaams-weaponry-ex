@@ -276,8 +276,71 @@ public final class TierValidator {
         if (conditions != null && conditions.isJsonObject()) {
             checkConditions(conditions.getAsJsonObject(), report);
         }
+        JsonElement textures = root.get("textures");
+        if (textures != null && textures.isJsonObject()) {
+            checkSubKeys(textures.getAsJsonObject(), net.jaams.weaponry_ex.data.TextureSection.class, "textures", report);
+            JsonElement weapons = textures.getAsJsonObject().get("weapons");
+            if (weapons != null && weapons.isJsonObject()) {
+                for (Map.Entry<String, JsonElement> entry : weapons.getAsJsonObject().entrySet()) {
+                    if (entry.getValue().isJsonObject()) {
+                        checkSubKeys(entry.getValue().getAsJsonObject(), net.jaams.weaponry_ex.data.WeaponTextures.class,
+                                "textures.weapons." + entry.getKey(), report);
+                    }
+                }
+            }
+        }
         if (checkOnHitKeys(root, report)) {
             fatal = true;
+        }
+        checkTriggerKeys(root, "on_kill", report);
+        checkTriggerKeys(root, "on_crit", report);
+        checkListKeys(root, "while_held", net.jaams.weaponry_ex.data.HeldEffect.class, report);
+        checkListKeys(root, "spawn", net.jaams.weaponry_ex.data.SpawnRule.class, report);
+        checkListKeys(root, "loot", net.jaams.weaponry_ex.data.LootRule.class, report);
+        checkListKeys(root, "attributes", net.jaams.weaponry_ex.data.AttributeEntry.class, report);
+        JsonElement fx = root.get("fx");
+        if (fx != null && fx.isJsonObject()) {
+            checkSubKeys(fx.getAsJsonObject(), net.jaams.weaponry_ex.data.TierFx.class, "fx", report);
+            for (String sound : List.of("hit_sound", "crit_sound", "kill_sound", "equip_sound")) {
+                JsonElement each = fx.getAsJsonObject().get(sound);
+                if (each != null && each.isJsonObject()) {
+                    checkSubKeys(each.getAsJsonObject(), net.jaams.weaponry_ex.data.SoundSpec.class, "fx." + sound, report);
+                }
+            }
+            JsonElement held = fx.getAsJsonObject().get("held_particle");
+            if (held != null && held.isJsonObject()) {
+                checkSubKeys(held.getAsJsonObject(), net.jaams.weaponry_ex.data.HeldParticle.class, "fx.held_particle", report);
+            }
+        }
+        JsonElement recipes = root.get("weapon_recipes");
+        if (recipes != null && recipes.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : recipes.getAsJsonObject().entrySet()) {
+                if (WeaponSpec.byName(entry.getKey()) == null) {
+                    report.warn("'weapon_recipes." + entry.getKey() + "': '" + entry.getKey() + "' is not a weapon, so it does nothing");
+                } else if (entry.getValue().isJsonObject()) {
+                    checkSubKeys(entry.getValue().getAsJsonObject(), net.jaams.weaponry_ex.data.WeaponRecipe.class,
+                            "weapon_recipes." + entry.getKey(), report);
+                }
+            }
+        }
+        JsonElement use = root.get("on_use");
+        if (use != null && use.isJsonObject()) {
+            checkSubKeys(use.getAsJsonObject(), net.jaams.weaponry_ex.data.UseAbility.class, "on_use", report);
+            JsonElement sound = use.getAsJsonObject().get("sound");
+            if (sound != null && sound.isJsonObject()) {
+                checkSubKeys(sound.getAsJsonObject(), net.jaams.weaponry_ex.data.SoundSpec.class, "on_use.sound", report);
+            }
+        }
+        JsonElement stats = root.get("weapon_stats");
+        if (stats != null && stats.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : stats.getAsJsonObject().entrySet()) {
+                if (entry.getValue().isJsonObject()) {
+                    String at = "weapon_stats." + entry.getKey();
+                    checkSubKeys(entry.getValue().getAsJsonObject(), net.jaams.weaponry_ex.data.WeaponStats.class, at, report);
+                    checkListKeys(entry.getValue().getAsJsonObject(), "attributes",
+                            net.jaams.weaponry_ex.data.AttributeEntry.class, report, at + ".");
+                }
+            }
         }
         return fatal;
     }
@@ -390,6 +453,57 @@ public final class TierValidator {
             }
         }
         return false;
+    }
+
+    /** The keys of on_kill and on_crit: the same effects as on_hit. */
+    private static void checkTriggerKeys(JsonObject root, String name, TierReport report) {
+        JsonElement element = root.get(name);
+        if (element == null || !element.isJsonObject()) {
+            return;
+        }
+        JsonObject trigger = element.getAsJsonObject();
+        checkSubKeys(trigger, OnHit.class, name, report);
+        Map<String, Class<?>> effects = new java.util.LinkedHashMap<>();
+        effects.put("fire", FireEffect.class);
+        effects.put("lightning", LightningHit.class);
+        effects.put("explosion", ExplosionHit.class);
+        effects.put("lifesteal", LifestealHit.class);
+        effects.put("bonus_damage", BonusDamageHit.class);
+        effects.put("knockback", KnockbackHit.class);
+        effects.put("launch", LaunchHit.class);
+        effects.put("summon", SummonHit.class);
+        effects.put("chain", ChainHit.class);
+        effects.put("spread", SpreadHit.class);
+        effects.put("particle", ParticleHit.class);
+        for (Map.Entry<String, Class<?>> effect : effects.entrySet()) {
+            JsonElement value = trigger.get(effect.getKey());
+            if (value != null && value.isJsonObject()) {
+                checkSubKeys(value.getAsJsonObject(), effect.getValue(), name + "." + effect.getKey(), report);
+            }
+        }
+        checkListKeys(trigger, "status", StatusEffectHit.class, report, name + ".");
+    }
+
+    private static void checkListKeys(JsonObject root, String key, Class<?> type, TierReport report) {
+        checkListKeys(root, key, type, report, "");
+    }
+
+    /** Each entry of a list ("while_held", "spawn"...) against the keys of its class. */
+    private static void checkListKeys(JsonObject root, String key, Class<?> type, TierReport report, String prefix) {
+        JsonElement list = root.get(key);
+        if (list == null) {
+            return;
+        }
+        if (!list.isJsonArray()) {
+            report.warn("'" + prefix + key + "' should be a list, found " + describe(list) + "; it is ignored");
+            return;
+        }
+        for (int i = 0; i < list.getAsJsonArray().size(); i++) {
+            JsonElement entry = list.getAsJsonArray().get(i);
+            if (entry != null && entry.isJsonObject()) {
+                checkSubKeys(entry.getAsJsonObject(), type, prefix + key + "[" + i + "]", report);
+            }
+        }
     }
 
     private static void checkEffectKeys(JsonObject onHit, String key, Class<?> type, TierReport report) {
@@ -515,6 +629,9 @@ public final class TierValidator {
             report.warn("'harvest_level' is negative (" + def.properties.harvest_level + ")");
         }
         checkTooltip(def, report);
+        checkTextures(def, report);
+        checkExtras(def, report);
+        checkLooksAndFx(def, report);
         for (String code : def.translations.keySet()) {
             if (code.isBlank()) {
                 report.warn("'translations' has a key that is empty, so no language file is written for it");
@@ -1213,6 +1330,20 @@ public final class TierValidator {
         if (!def.hasBaseTier()) {
             return;
         }
+        String extended = net.jaams.weaponry_ex.data.TierUpgrades.extendedTier(def.tier.base_tier);
+        if (extended != null) {
+            // An upgrade from another definition: it has to be loaded, and not this one.
+            net.jaams.weaponry_ex.data.TierDefinition base = net.jaams.weaponry_ex.data.TierUpgrades.definition(def.tier.base_tier);
+            if (extended.equals(def.id)) {
+                report.error("'base_tier' names this tier itself, so no weapon can be upgraded into it");
+            } else if (base == null) {
+                report.error("'base_tier' '" + def.tier.base_tier.trim() + "' names no loaded tier of "
+                        + JaamsWeaponryExMod.MOD_NAME + ", so none of its upgrades can be performed");
+            } else if (!base.enabled) {
+                report.warn("'base_tier' '" + extended + "' is turned off, so its weapons do not exist to upgrade");
+            }
+            return;
+        }
             String prefix = def.tier.base_tier.trim() + "_";
             List<String> missing = new ArrayList<>();
             for (RecipeSpec spec : RecipeSpec.RECIPES) {
@@ -1428,5 +1559,330 @@ public final class TierValidator {
 
     private static String capitalize(String value) {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    /** The handle colour and the textures of one's own: colours that read, weapons that exist, textures found. */
+    private static void checkTextures(TierDefinition def, TierReport report) {
+        checkColor(def.properties.handle_color, "properties.handle_color", report);
+        net.jaams.weaponry_ex.data.TextureSection textures = def.textures;
+        if (textures == null) {
+            return;
+        }
+        if (textures.weapons != null) {
+            for (Map.Entry<String, net.jaams.weaponry_ex.data.WeaponTextures> entry : textures.weapons.entrySet()) {
+                String name = entry.getKey();
+                String at = "textures.weapons." + name;
+                if (!name.equals("*") && WeaponSpec.byName(name) == null) {
+                    report.warn("'" + at + "': '" + name + "' is not a weapon, so this entry does nothing; use \"*\" "
+                            + "for every weapon or one of the weapon names");
+                    continue;
+                }
+                net.jaams.weaponry_ex.data.WeaponTextures look = entry.getValue();
+                if (look == null) {
+                    continue;
+                }
+                checkColor(look.color, at + ".color", report);
+                checkColor(look.handle_color, at + ".handle_color", report);
+                checkTexture(look.material, at + ".material", report);
+                checkTexture(look.handle, at + ".handle", report);
+                checkTexture(look.icon, at + ".icon", report);
+                checkTexture(look.handheld_material, at + ".handheld_material", report);
+                checkTexture(look.handheld_handle, at + ".handheld_handle", report);
+                checkTexture(look.handheld, at + ".handheld", report);
+                if (look.icon != null && (look.material != null || look.handle != null)) {
+                    report.warn("'" + at + "' has 'icon' and 'material' or 'handle': 'icon' is the whole texture, so "
+                            + "the others are not used");
+                }
+                if (Boolean.TRUE.equals(look.tint_handle) && look.handle_color == null
+                        && (def.properties.handle_color == null || def.properties.handle_color.isBlank())) {
+                    report.warn("'" + at + ".tint_handle' is true but there is no handle colour (here or in "
+                            + "'properties.handle_color'), so the handle is not tinted");
+                }
+            }
+        }
+        checkTexture(textures.heavy_material, "textures.heavy_material", report);
+        checkTexture(textures.double_material, "textures.double_material", report);
+        if (def.standalone && (textures.heavy_material != null || textures.double_material != null)) {
+            report.warn("'textures.heavy_material' and 'textures.double_material' do nothing in an 'item' file: it "
+                    + "makes no material items");
+        }
+    }
+
+    private static void checkColor(String value, String at, TierReport report) {
+        if (value != null && !value.isBlank()
+                && !value.trim().matches("(#|0[xX])?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
+            report.warn("'" + at + "' '" + value + "' is not a colour like \"#5A3A22\", so white is used");
+        }
+    }
+
+    private static void checkTexture(String value, String at, TierReport report) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        String id = net.jaams.weaponry_ex.data.TextureSection.modelId(value);
+        if (id == null) {
+            report.warn("'" + at + "' '" + value + "' is not a texture id; use \"custom:<name>\" for a PNG of "
+                    + "config/jaams/weaponry_ex/textures or \"mod:item/name\" - the default texture is used");
+            return;
+        }
+        String trimmed = value.trim().toLowerCase(Locale.ROOT);
+        if (trimmed.startsWith(net.jaams.weaponry_ex.data.TextureSection.CUSTOM_PREFIX)) {
+            String name = trimmed.substring(net.jaams.weaponry_ex.data.TextureSection.CUSTOM_PREFIX.length());
+            if (name.endsWith(".png")) {
+                name = name.substring(0, name.length() - 4);
+            }
+            if (!net.jaams.weaponry_ex.pack.CustomTextures.has(name)) {
+                report.warn("'" + at + "': there is no '" + name + ".png' in config/jaams/weaponry_ex/textures, so "
+                        + "the item shows the missing texture");
+            }
+        } else if (!net.jaams.weaponry_ex.data.TextureSection.inItemAtlas(id)) {
+            report.warn("'" + at + "' '" + value + "': only textures under textures/item or textures/block can be "
+                    + "used by an item model, so this one shows as the missing texture");
+        }
+    }
+
+    /** The options added for the editors' features: per-weapon numbers, attributes, triggers, spawns, loot, looks. */
+    private static void checkExtras(TierDefinition def, TierReport report) {
+        oneOf(def.properties.glint, "properties.glint", List.of("default", "always", "never"), report);
+        oneOf(def.properties.emissive, "properties.emissive", List.of("none", "material", "handle", "both"), report);
+        oneOf(def.properties.dye_layer, "properties.dye_layer", List.of("material", "handle"), report);
+        checkColor(def.properties.trail_color, "properties.trail_color", report);
+        checkAttributes(def.attributes, "attributes", report);
+        if (def.weapon_stats != null) {
+            for (Map.Entry<String, net.jaams.weaponry_ex.data.WeaponStats> entry : def.weapon_stats.entrySet()) {
+                String at = "weapon_stats." + entry.getKey();
+                if (!entry.getKey().equals("*") && WeaponSpec.byName(entry.getKey()) == null) {
+                    report.warn("'" + at + "': '" + entry.getKey() + "' is not a weapon, so this entry does nothing");
+                    continue;
+                }
+                net.jaams.weaponry_ex.data.WeaponStats stats = entry.getValue();
+                if (stats == null) {
+                    continue;
+                }
+                if (stats.attack_damage != null && stats.attack_damage < 0) {
+                    report.warn("'" + at + ".attack_damage' is below 0");
+                }
+                if (stats.attack_speed != null && (stats.attack_speed <= 0 || stats.attack_speed > 20)) {
+                    report.warn("'" + at + ".attack_speed' " + stats.attack_speed + " is outside 0 to 20");
+                }
+                if (stats.durability != null && stats.durability < 1) {
+                    report.warn("'" + at + ".durability' is below 1, so 1 is used");
+                }
+                checkAttributes(stats.attributes, at + ".attributes", report);
+            }
+        }
+        if (def.while_held != null) {
+            for (int i = 0; i < def.while_held.size(); i++) {
+                net.jaams.weaponry_ex.data.HeldEffect held = def.while_held.get(i);
+                if (held == null) {
+                    continue;
+                }
+                idSyntax(held.effect, "while_held[" + i + "].effect", report);
+                oneOf(held.slot, "while_held[" + i + "].slot", List.of("mainhand", "offhand", "either", "any"), report);
+            }
+        }
+        if (def.spawn != null) {
+            for (int i = 0; i < def.spawn.size(); i++) {
+                net.jaams.weaponry_ex.data.SpawnRule rule = def.spawn.get(i);
+                if (rule == null) {
+                    continue;
+                }
+                String at = "spawn[" + i + "]";
+                chance(rule.chance, at + ".chance", report);
+                chance(rule.drop_chance, at + ".drop_chance", report);
+                if (rule.entities == null || rule.entities.isEmpty()) {
+                    report.warn("'" + at + ".entities' is empty, so no mob spawns with these weapons");
+                }
+                weaponNames(rule.weapons, at + ".weapons", report);
+            }
+        }
+        if (def.loot != null) {
+            for (int i = 0; i < def.loot.size(); i++) {
+                net.jaams.weaponry_ex.data.LootRule rule = def.loot.get(i);
+                if (rule == null) {
+                    continue;
+                }
+                String at = "loot[" + i + "]";
+                chance(rule.chance, at + ".chance", report);
+                chance(rule.damage_min, at + ".damage_min", report);
+                chance(rule.damage_max, at + ".damage_max", report);
+                if (rule.tables == null || rule.tables.isEmpty()) {
+                    report.warn("'" + at + ".tables' is empty, so the weapons are added to no loot table");
+                }
+                weaponNames(rule.weapons, at + ".weapons", report);
+            }
+        }
+    }
+
+    /** Palettes, masks, the name's colour, the sounds and particles, and the right click. */
+    private static void checkLooksAndFx(TierDefinition def, TierReport report) {
+        if (def.base_mod) {
+            oneOf(def.tier.left_out, "tier.left_out", List.of("hide", "remove"), report);
+            if (def.standalone) {
+                report.error("'base_mod' is only for tier files: a single weapon file is not one of Jaam's Weaponry's tiers");
+            } else if (def.base_namespace != null && !def.base_namespace.isBlank()
+                    && !net.jaams.weaponry_ex.registry.BaseTiers.handles(def.base_namespace.trim())) {
+                report.error("'base_namespace' '" + def.base_namespace.trim() + "' is not Jaam's Weaponry or one of the "
+                        + "addons whose tiers can be edited: " + String.join(", ",
+                                new java.util.TreeSet<>(net.jaams.weaponry_ex.registry.BaseTiers.NAMESPACES)));
+            } else if (def.fromAddon()) {
+                // A tier of an addon: what it ships is only known once it registered (see BaseTiers).
+            } else if (!List.of("wooden", "stone", "iron", "golden", "diamond", "netherite", "copper", "rosegold", "electrum",
+                    "enderium", "shinerite").contains(def.id) && !BaseLang.registeredTiers().contains(def.id)) {
+                report.warn("'base_mod' is true but '" + def.id + "' is not a tier of Jaam's Weaponry, so no item of it is "
+                        + "taken over; its weapons are added under jaams_weaponry:" + def.id + "_*");
+            }
+        }
+        checkPalette(def.properties.palette, "properties.palette", report);
+        checkPalette(def.properties.handle_palette, "properties.handle_palette", report);
+        checkColor(def.properties.name_color, "properties.name_color", report);
+        if (def.properties.name_style != null && !def.properties.name_style.isBlank()) {
+            for (String part : def.properties.name_style.toLowerCase(Locale.ROOT).split("[,\\s]+")) {
+                if (!part.isEmpty() && !List.of("bold", "italic", "underline", "underlined", "strikethrough", "obfuscated").contains(part)) {
+                    report.warn("'properties.name_style' '" + part + "' is not bold, italic, underline, strikethrough or "
+                            + "obfuscated, so it is left out");
+                }
+            }
+        }
+        if (def.textures != null && def.textures.weapons != null) {
+            for (Map.Entry<String, net.jaams.weaponry_ex.data.WeaponTextures> entry : def.textures.weapons.entrySet()) {
+                net.jaams.weaponry_ex.data.WeaponTextures look = entry.getValue();
+                if (look == null) {
+                    continue;
+                }
+                String at = "textures.weapons." + entry.getKey();
+                checkPalette(look.palette, at + ".palette", report);
+                checkPalette(look.handle_palette, at + ".handle_palette", report);
+                checkMask(look.mask, at + ".mask", report);
+                checkMask(look.handheld_mask, at + ".handheld_mask", report);
+                if (entry.getKey().equals("*") && (look.mask != null || look.handheld_mask != null)) {
+                    report.warn("'" + at + "' has a mask: each weapon has its own shape, so a mask for every weapon "
+                            + "fits only the one it was drawn for");
+                }
+            }
+        }
+        if (def.fx != null) {
+            sound(def.fx.hit_sound, "fx.hit_sound", report);
+            sound(def.fx.crit_sound, "fx.crit_sound", report);
+            sound(def.fx.kill_sound, "fx.kill_sound", report);
+            sound(def.fx.equip_sound, "fx.equip_sound", report);
+            if (def.fx.held_particle != null && def.fx.held_particle.isSet()) {
+                idSyntax(def.fx.held_particle.particle, "fx.held_particle.particle", report);
+                if (def.fx.held_particle.rate > 8) {
+                    report.warn("'fx.held_particle.rate' " + def.fx.held_particle.rate + " is over 8 a tick, so 8 are drawn");
+                }
+            }
+        }
+        net.jaams.weaponry_ex.data.UseAbility use = def.on_use;
+        if (use != null && use.enabled) {
+            oneOf(use.ability, "on_use.ability", net.jaams.weaponry_ex.data.UseAbility.ABILITIES, report);
+            if (use.cooldown < 0) {
+                report.warn("'on_use.cooldown' is below 0, so there is none");
+            } else if (use.cooldown < 5) {
+                report.info("'on_use.cooldown' is " + use.cooldown + " ticks: the ability can be used almost every tick");
+            }
+            if ("projectile".equals(use.kind())) {
+                idSyntax(use.projectile, "on_use.projectile", report);
+            }
+            if ("effect".equals(use.kind())) {
+                idSyntax(use.effect, "on_use.effect", report);
+            }
+            sound(use.sound, "on_use.sound", report);
+            if (use.particle != null && !use.particle.isBlank()) {
+                idSyntax(use.particle, "on_use.particle", report);
+            }
+        }
+    }
+
+    private static void sound(@javax.annotation.Nullable net.jaams.weaponry_ex.data.SoundSpec sound, String at, TierReport report) {
+        if (sound != null && sound.isSet()) {
+            idSyntax(sound.sound, at + ".sound", report);
+        }
+    }
+
+    private static void checkPalette(@javax.annotation.Nullable List<String> palette, String at, TierReport report) {
+        if (palette == null) {
+            return;
+        }
+        for (String color : palette) {
+            checkColor(color, at, report);
+        }
+        if (palette.size() < 2) {
+            report.warn("'" + at + "' has fewer than two colours, so the plain colour is used; give two to six, darkest first");
+        } else if (palette.size() > 6) {
+            report.info("'" + at + "' has " + palette.size() + " colours: a 16 x 16 texture has few shades, so most blend");
+        }
+    }
+
+    private static void checkMask(@javax.annotation.Nullable List<String> mask, String at, TierReport report) {
+        if (mask == null) {
+            return;
+        }
+        for (String row : mask) {
+            if (row != null && !row.matches("[mhdMHD.\\-]*")) {
+                report.warn("'" + at + "' has characters other than m (material), h (handle), d (decoration), . "
+                        + "(removed) and - (as drawn); they are read as -");
+                return;
+            }
+        }
+    }
+
+    private static void checkAttributes(@javax.annotation.Nullable List<net.jaams.weaponry_ex.data.AttributeEntry> entries,
+            String at, TierReport report) {
+        if (entries == null) {
+            return;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            net.jaams.weaponry_ex.data.AttributeEntry entry = entries.get(i);
+            if (entry == null) {
+                continue;
+            }
+            String where = at + "[" + i + "]";
+            if (entry.attribute == null || entry.attribute.isBlank()) {
+                report.warn("'" + where + ".attribute' is missing, so the entry does nothing");
+            } else {
+                idSyntax(entry.attribute, where + ".attribute", report);
+            }
+            if (entry.operation() == null) {
+                report.warn("'" + where + ".operation' '" + entry.operation + "' is not addition, multiply_base or "
+                        + "multiply_total; the entry does nothing");
+            }
+            if (entry.slot() == null) {
+                report.warn("'" + where + ".slot' '" + entry.slot + "' is not mainhand or offhand; the entry does nothing");
+            }
+        }
+    }
+
+    private static void oneOf(String value, String at, List<String> allowed, TierReport report) {
+        if (value != null && !value.isBlank() && !allowed.contains(value.trim().toLowerCase(Locale.ROOT))) {
+            report.warn("'" + at + "' '" + value + "' is not one of " + String.join(", ", allowed) + ", so '"
+                    + allowed.get(0) + "' is used");
+        }
+    }
+
+    private static void chance(float value, String at, TierReport report) {
+        if (Float.isNaN(value) || value < 0 || value > 1) {
+            report.warn("'" + at + "' " + value + " is outside 0 to 1, so it is cut to it");
+        }
+    }
+
+    private static void idSyntax(String value, String at, TierReport report) {
+        if (value == null || !value.trim().matches("([a-z0-9_.-]+:)?[a-z0-9_./-]+")) {
+            report.warn("'" + at + "' '" + value + "' is not an id like \"mod:name\"; the entry does nothing");
+        }
+    }
+
+    private static void weaponNames(List<String> names, String at, TierReport report) {
+        if (names == null) {
+            return;
+        }
+        for (String name : names) {
+            if (name != null && !name.equals("*") && WeaponSpec.byName(name) == null) {
+                boolean registry = WeaponSpec.WEAPONS.stream().anyMatch(spec -> spec.registryName().equals(name));
+                if (!registry) {
+                    report.warn("'" + at + "': '" + name + "' is not a weapon; use \"*\" or weapon names");
+                }
+            }
+        }
     }
 }

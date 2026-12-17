@@ -25,4 +25,16 @@ public class TieredMaterialItem extends Item {
         super.appendHoverText(stack, level, tooltip, flag);
         TierTooltip.add(tier, stack, tooltip);
     }
+
+    /** Its name in the colour and style of the definition, read while the game runs. */
+    @Override
+    public net.minecraft.network.chat.Component getName(ItemStack stack) {
+        return TierItemHooks.name(tier, super.getName(stack));
+    }
+
+    /** The rarity of the definition, read while the game runs (enchanted, one step up, as the game does). */
+    @Override
+    public net.minecraft.world.item.Rarity getRarity(ItemStack stack) {
+        return TierItemHooks.rarity(tier, stack, super.getRarity(stack));
+    }
 }

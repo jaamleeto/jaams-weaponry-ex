@@ -1,0 +1,7 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_great_crossbow_pulling_0_0",
+    "layer1": "jaams_weaponry_ex:item/base_great_crossbow_pulling_0_1"
+  }
+}

@@ -2,11 +2,12 @@ package net.jaams.weaponry_ex.client;
 
 import net.jaams.weaponry.dyeable.IDyeableItem;
 import net.jaams.weaponry_ex.JaamsWeaponryExMod;
+import net.jaams.weaponry_ex.data.TextureSection;
+import net.jaams.weaponry_ex.data.TierDefinition;
 import net.jaams.weaponry_ex.registry.TieredItems;
 import net.jaams.weaponry_ex.registry.TieredItems.TierEntry;
 
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ItemLike;
 
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
@@ -24,12 +25,38 @@ public class TieredItemColors {
     @SubscribeEvent
     public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
         for (TierEntry tier : TieredItems.entries()) {
-            int color = tier.definition().getColor();
-            ItemLike[] items = tier.allItems().stream()
-                    .map(RegistryObject::get)
-                    .toArray(ItemLike[]::new);
-            event.getItemColors().register(
-                    (stack, tintIndex) -> tintIndex > 0 ? 0xFFFFFFFF : tint(stack, color), items);
+            TierDefinition def = tier.definition();
+            // Each weapon its own look: the colour of its material (layer 0) and of its handle (layer 1).
+            for (int i = 0; i < tier.weapons().size() && i < tier.specs().size(); i++) {
+                net.jaams.weaponry_ex.data.WeaponSpec spec = tier.specs().get(i);
+                if (def.base_mod && def.properties.original_look && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(
+                        def, spec.registryName())) {
+                    // A weapon of the base mod with its own textures: nothing to tint.
+                    continue;
+                }
+                // Read on every call (the look is kept by the definition), so colours applied from the editors show.
+                event.getItemColors().register((stack, tintIndex) -> {
+                    TextureSection.Look look = def.look(spec);
+                    boolean dyed = def.dyeable(spec) && stack.getItem() instanceof IDyeableItem dyeable
+                            && dyeable.hasColor(stack);
+                    boolean handleDye = "handle".equalsIgnoreCase(def.properties.dye_layer);
+                    return switch (tintIndex) {
+                        // A palette is not tinted, but a dye still colours it.
+                        case 0 -> dyed && !handleDye && (look.tintMaterial() || look.palette() != null)
+                                ? tint(stack, look.color()) : look.tintMaterial() ? look.color() : 0xFFFFFFFF;
+                        case 1 -> dyed && handleDye ? tint(stack, look.layer1()) : look.layer1();
+                        default -> 0xFFFFFFFF;
+                    };
+                }, tier.weapons().get(i).get());
+            }
+            if (tier.heavyIngot() != null && tier.doubleIngot() != null) {
+                event.getItemColors().register((stack, tintIndex) -> tintIndex > 0
+                        || def.textures != null && def.textures.material(true) != null ? 0xFFFFFFFF
+                        : tint(stack, def.getColor()), tier.heavyIngot().get());
+                event.getItemColors().register((stack, tintIndex) -> tintIndex > 0
+                        || def.textures != null && def.textures.material(false) != null ? 0xFFFFFFFF
+                        : tint(stack, def.getColor()), tier.doubleIngot().get());
+            }
         }
     }
 

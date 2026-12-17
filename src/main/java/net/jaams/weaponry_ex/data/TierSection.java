@@ -17,6 +17,13 @@ public class TierSection {
 
     public boolean base_tags = true;
 
+    /**
+     * A tier of Jaam's Weaponry: what happens to the weapons it leaves out. "hide" (the default): they still exist, so
+     * worlds that have them keep them, but have no recipe and are out of the creative tab, JEI and the suggestions of
+     * /give. "remove": they are not registered at all (worlds lose them; needs a restart).
+     */
+    public String left_out = "hide";
+
     public List<String> only_items = new ArrayList<>();
 
     public List<String> exclude_items = new ArrayList<>();

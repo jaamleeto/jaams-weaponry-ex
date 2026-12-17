@@ -1,0 +1,84 @@
+{
+    "id": "dark_metal",
+    "display_name": "Dark Metal",
+    "base_mod": true,
+    "base_namespace": "jaams_weaponry_ma",
+    "enabled": true,
+    "conditions": {
+        "mods": [
+            {
+                "modid": "born_in_chaos_v1",
+                "required": true
+            }
+        ]
+    },
+    "properties": {
+        "color": "#3E3B4A",
+        "original_look": true,
+        "durability": 1100,
+        "speed": 8.1,
+        "attack_damage_bonus": 0.0,
+        "harvest_level": 3,
+        "enchantability": 10,
+        "repair_item": "born_in_chaos_v1:dark_metal_ingot",
+        "rarity": "common",
+        "fire_resistant": true,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "ring": {
+            "attack_damage": 4.0
+        },
+        "katana": {
+            "durability": 1200
+        },
+        "broadsword": {
+            "durability": 1300
+        },
+        "zweihander": {
+            "durability": 1300
+        },
+        "shotgun": {
+            "durability": 1300,
+            "enchantability": 0,
+            "attack_damage": 5.0,
+            "attack_speed": 1.6
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "saw_cleaver_unfolded",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "shotgun"
+        ],
+        "base_tags": false
+    }
+}

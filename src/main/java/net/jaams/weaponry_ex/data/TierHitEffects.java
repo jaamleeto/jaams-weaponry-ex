@@ -17,12 +17,17 @@ public final class TierHitEffects {
     }
 
     public static List<HitEffectRef> eligible(TierDefinition tier, ItemStack stack) {
+        return tier == null ? new ArrayList<>() : eligible(tier.on_hit, stack);
+    }
+
+    /** The effects of one trigger (on_hit, on_kill, on_crit) that are on and apply to the weapon. */
+    public static List<HitEffectRef> eligible(OnHit trigger, ItemStack stack) {
         List<HitEffectRef> refs = new ArrayList<>();
-        if (tier == null || tier.on_hit == null) {
+        if (trigger == null || (isMaterial(stack) && !trigger.affect_materials)) {
             return refs;
         }
         String weapon = weaponOf(stack);
-        for (HitEffectRef ref : tier.on_hit.entries()) {
+        for (HitEffectRef ref : trigger.entries()) {
             HitEffect effect = ref.effect();
             if (effect == null || !effect.enabled) {
                 continue;
@@ -35,15 +40,47 @@ public final class TierHitEffects {
         return refs;
     }
 
+    public static boolean isMaterial(ItemStack stack) {
+        TieredItems.ItemOwner owner = TieredItems.owner(stack);
+        return owner != null && owner.spec() == null;
+    }
+
     public static void apply(TierDefinition tier, LivingEntity target, LivingEntity attacker, ItemStack stack) {
         if (tier == null || target == null || target.isRemoved()) {
             return;
         }
+        // A critical hit (marked by TierTriggers when the game decided it): the effects only for one, and the old
+        // "on_crit" ones, on top.
+        boolean critical = TierTriggers.wasCritical(attacker);
+        apply(tier.on_hit, target, attacker, stack, critical);
+        if (critical) {
+            apply(tier.on_crit, target, attacker, stack);
+        }
+        // The sound of the hit: a critical hit's own when it has one.
+        if (tier.fx != null && attacker != null) {
+            SoundSpec sound = critical && tier.fx.crit_sound != null && tier.fx.crit_sound.isSet() ? tier.fx.crit_sound
+                    : tier.fx.hit_sound;
+            if (sound != null) {
+                sound.play(target);
+            }
+        }
+    }
+
+    /** The effects of one trigger, each rolled for its chance. */
+    public static void apply(OnHit trigger, LivingEntity target, LivingEntity attacker, ItemStack stack) {
+        apply(trigger, target, attacker, stack, true);
+    }
+
+    /** The same; the effects only for a critical hit are left out when {@code critical} is false. */
+    public static void apply(OnHit trigger, LivingEntity target, LivingEntity attacker, ItemStack stack, boolean critical) {
+        if (trigger == null || target == null) {
+            return;
+        }
         RandomSource random = attacker != null ? attacker.getRandom() : target.getRandom();
         float strength = strengthOf(attacker);
-        for (HitEffectRef ref : eligible(tier, stack)) {
+        for (HitEffectRef ref : eligible(trigger, stack)) {
             HitEffect effect = ref.effect();
-            if (!effect.allowsStrength(strength)) {
+            if (!effect.allowsStrength(strength) || effect.critical_only && !critical) {
                 continue;
             }
             if (effect.rolls(random)) {

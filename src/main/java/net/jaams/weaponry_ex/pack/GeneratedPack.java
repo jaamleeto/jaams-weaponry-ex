@@ -37,6 +37,8 @@ public class GeneratedPack implements PackResources {
         for (String namespace : namespaces) {
             this.namespaces.add(namespace);
         }
+        // The base mod and its addons: their tiers taken over put files in their namespaces.
+        this.namespaces.addAll(net.jaams.weaponry_ex.registry.BaseTiers.NAMESPACES);
         this.description = Component.translatable(descriptionKey);
     }
 
@@ -59,6 +61,12 @@ public class GeneratedPack implements PackResources {
                     id, location, namespaces);
         }
         return this;
+    }
+
+    /** What was put at a location, or null. */
+    @javax.annotation.Nullable
+    public byte[] bytes(ResourceLocation location) {
+        return resources.get(location);
     }
 
     public int size() {

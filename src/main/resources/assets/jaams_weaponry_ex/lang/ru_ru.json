@@ -1,6 +1,5 @@
 {
     "jaams_weaponry_ex.tooltip.example.heat": "&6Раскаляется после каждого удара (%1$s, %2$s, %3$s)",
-
     "jaams_weaponry_ex.on_hit.inflicts": "Наносит %1$s",
     "jaams_weaponry_ex.on_hit.inflicts_for": "Наносит %1$s на %2$s",
     "jaams_weaponry_ex.on_hit.seconds": "%1$s с",

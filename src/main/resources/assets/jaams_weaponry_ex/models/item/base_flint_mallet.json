@@ -1,0 +1,7 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_flint_mallet_0",
+    "layer1": "jaams_weaponry_ex:item/base_flint_mallet_1"
+  }
+}

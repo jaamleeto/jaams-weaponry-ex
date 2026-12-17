@@ -22,6 +22,9 @@ public abstract class HitEffect {
 
     public boolean show_tooltip = false;
 
+    /** Only on a critical hit (an option of the effects of a hit). */
+    public boolean critical_only = false;
+
     public List<String> exclude_items = new ArrayList<>();
 
     public List<String> only_items = new ArrayList<>();

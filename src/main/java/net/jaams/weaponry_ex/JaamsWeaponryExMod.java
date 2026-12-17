@@ -1,6 +1,9 @@
 package net.jaams.weaponry_ex;
 
 import net.jaams.weaponry_ex.diag.TierDiagnostics;
+import net.jaams.weaponry_ex.screen.WeaponryConfigScreen;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import net.jaams.weaponry_ex.data.TierHitEvents;
 import net.jaams.weaponry_ex.loader.ExampleTiers;
 import net.jaams.weaponry_ex.loader.TierLoader;
@@ -33,5 +36,12 @@ public class JaamsWeaponryExMod {
         ModRecipeSerializers.register(context.getModEventBus());
         TieredItems.register(context.getModEventBus());
         TierHitEvents.register();
+        // "/jaams weaponry ex ..." and the check of the tiers when a player joins a server.
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(net.jaams.weaponry_ex.command.WeaponryCommands.class);
+        net.jaams.weaponry_ex.network.TierSync.register();
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            // Mods > Jaam's Weaponry: Extended > Config: the definitions, the Tier Editor and the Weapon Editor.
+            WeaponryConfigScreen.register();
+        }
     }
 }

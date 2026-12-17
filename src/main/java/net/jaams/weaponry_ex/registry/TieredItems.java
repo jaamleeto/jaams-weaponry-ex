@@ -34,6 +34,8 @@ import java.util.Map;
 
 public final class TieredItems {
 
+    /** The weapons added to the base mod's tiers (in its namespace, so they sit with the others). */
+
     public static final DeferredRegister<Item> ITEMS =
             DeferredRegister.create(ForgeRegistries.ITEMS, JaamsWeaponryExMod.ITEM_NAMESPACE);
 
@@ -59,6 +61,7 @@ public final class TieredItems {
     public static void register(IEventBus bus) {
         build();
         ITEMS.register(bus);
+        bus.addListener(TieredItems::registerTaken);
         bus.addListener(TieredItems::bindOwners);
     }
 
@@ -82,6 +85,14 @@ public final class TieredItems {
             List<WeaponSpec> specs = new ArrayList<>();
 
             for (WeaponSpec spec : tier.weapons()) {
+                if (tier.base_mod) {
+                    // A tier of Jaam's Weaponry: its own weapons keep their ids (the base mod registers them and
+                    // BaseTiers makes the item); a weapon it does not have is added in its namespace.
+                    // Registered by this mod under that mod's id (registerTaken), once every mod is built.
+                    weapons.add(RegistryObject.create(tier.baseId(spec.registryName()), ForgeRegistries.ITEMS));
+                    specs.add(spec);
+                    continue;
+                }
                 registerWeapon(tier, spec, heavy, dbl, weapons, specs);
             }
 
@@ -107,11 +118,12 @@ public final class TieredItems {
         for (TierEntry entry : TIERS.values()) {
             TierDefinition tier = entry.definition();
             for (WeaponSpec spec : entry.specs()) {
-                index.put(tier.id + "_" + spec.registryName(), entry);
+                index.put(tier.base_mod ? tier.baseId(spec.registryName()).toString()
+                        : JaamsWeaponryExMod.ITEM_NAMESPACE + ":" + tier.id + "_" + spec.registryName(), entry);
             }
             if (entry.heavyIngot() != null && entry.doubleIngot() != null) {
-                index.put(tier.heavyMaterialName(), entry);
-                index.put(tier.doubleMaterialName(), entry);
+                index.put(JaamsWeaponryExMod.ITEM_NAMESPACE + ":" + tier.heavyMaterialName(), entry);
+                index.put(JaamsWeaponryExMod.ITEM_NAMESPACE + ":" + tier.doubleMaterialName(), entry);
             }
         }
         return index;
@@ -152,34 +164,128 @@ public final class TieredItems {
             RegistryObject<Item> heavy, RegistryObject<Item> dbl,
             List<RegistryObject<Item>> weapons, List<WeaponSpec> specs) {
         String name = tier.id + "_" + spec.registryName();
-        int uses = tier.properties.durability + spec.usesOffset();
-        Item.Properties props = props(tier);
-        int color = tier.getColor();
-        int enchant = tier.properties.enchantability + spec.enchantOffset();
-
-        weapons.add(ITEMS.register(name, () -> {
-            Ingredient repair = repairIngredient(tier, spec, heavy, dbl);
-            return switch (spec.kind()) {
-                case SWORD -> new TieredSwordItem(
-                        makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
-                                tier.properties.harvest_level, tier.properties.enchantability, repair),
-                        (int) spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
-                case AXE -> new TieredAxeItem(
-                        makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
-                                tier.properties.harvest_level, tier.properties.enchantability, repair),
-                        spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
-                case PICKAXE -> new TieredPickaxeItem(
-                        makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
-                                tier.properties.harvest_level, tier.properties.enchantability, repair),
-                        (int) spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
-                case SIMPLE -> new TieredSimpleItem(props.durability(uses), color, enchant, tier);
-                case BLADED_GUN -> new TieredBladedGunItem(props.durability(uses), color, enchant,
-                        tier);
-                case GAUNTLET -> new TieredGauntletItem(props.durability(uses),
-                        tier.properties.attack_damage_bonus + spec.damageBonus(), color, enchant, tier);
-            };
-        }));
+        // The weapon's own durability (weapon_stats) is given to the item now; damage, speed and the rest are read
+        // from the definition while the game runs (TierItemHooks).
+        weapons.add(ITEMS.register(name, () -> makeItem(tier, spec, repairIngredient(tier, spec, heavy, dbl))));
         specs.add(spec);
+    }
+
+    /** The item of a weapon of a definition (also what takes the place of a base mod's weapon, see BaseTiers). */
+    public static Item makeItem(TierDefinition tier, WeaponSpec spec, Ingredient repair) {
+        // Its own durability (weapon_stats) is given to the item now; damage, speed and the rest are read from the
+        // definition while the game runs (TierItemHooks).
+        Integer ownUses = tier.stats(spec).durability;
+        int uses = ownUses != null ? Math.max(1, ownUses) : tier.properties.durability + spec.usesOffset();
+        Item.Properties props = props(tier);
+        // The weapon's own colour (textures.weapons), else the tier's: what dyeing starts from.
+        int color = tier.look(spec).color();
+        int enchant = tier.properties.enchantability + spec.enchantOffset();
+        if (spec.unique()) {
+            // One of the base mod's own weapons, with the tier's numbers (see UniqueHooks).
+            Item made = net.jaams.weaponry_ex.item.unique.UniqueItems.create(tier, spec, repair);
+            if (made != null) {
+                return made;
+            }
+        }
+        return switch (spec.kind()) {
+            case SWORD -> new TieredSwordItem(
+                    makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
+                            tier.properties.harvest_level, tier.properties.enchantability, repair),
+                    (int) spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
+            case AXE -> new TieredAxeItem(
+                    makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
+                            tier.properties.harvest_level, tier.properties.enchantability, repair),
+                    spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
+            case PICKAXE -> new TieredPickaxeItem(
+                    makeTier(uses, tier.properties.speed, tier.properties.attack_damage_bonus + spec.damageBonus(),
+                            tier.properties.harvest_level, tier.properties.enchantability, repair),
+                    (int) spec.attackModifier(), spec.attackSpeed(), props, color, enchant, tier);
+            case SIMPLE, BOW, CROSSBOW -> new TieredSimpleItem(props.durability(uses), color, enchant, tier);
+            case BLADED_GUN -> new TieredBladedGunItem(props.durability(uses), color, enchant, tier);
+            case GAUNTLET -> new TieredGauntletItem(props.durability(uses),
+                    tier.properties.attack_damage_bonus + spec.damageBonus(), color, enchant, tier);
+        };
+    }
+
+    /** The repair ingredient of a weapon (for BaseTiers, which has no material items). */
+    public static Ingredient repairOf(TierDefinition tier, WeaponSpec spec) {
+        if (tier.base_mod) {
+            // As that mod repairs it: the heavier weapons with its double or heavy material, the rest with repair_item.
+            // Read when used, since those items may be registered after this one.
+            ResourceLocation material = BaseTiers.repairMaterial(tier, spec);
+            if (material != null) {
+                return lazyItem(material);
+            }
+            ResourceLocation item = tier.hasRepairItem() && !tier.properties.repair_item.trim().startsWith("#")
+                    ? ResourceLocation.tryParse(tier.properties.repair_item.trim()) : null;
+            if (item != null) {
+                return lazyItem(item);
+            }
+        }
+        return repairIngredient(tier, spec, null, null);
+    }
+
+    /** An ingredient of one item looked up when it is used (not when it is made). */
+    private static Ingredient lazyItem(ResourceLocation id) {
+        return Ingredient.fromValues(java.util.stream.Stream.of(new Ingredient.Value() {
+            @Override
+            public java.util.Collection<ItemStack> getItems() {
+                Item item = ForgeRegistries.ITEMS.getValue(id);
+                return item == null || item == Items.AIR ? List.of() : List.of(new ItemStack(item));
+            }
+
+            @Override
+            public com.google.gson.JsonObject serialize() {
+                com.google.gson.JsonObject json = new com.google.gson.JsonObject();
+                json.addProperty("item", id.toString());
+                return json;
+            }
+        }));
+    }
+
+    /** The item id of a weapon of a definition: in the base mod's namespace for one of its tiers. */
+    public static String itemId(TierDefinition def, String registryName) {
+        return def.base_mod ? def.baseId(registryName).toString()
+                : JaamsWeaponryExMod.ITEM_NAMESPACE + ":" + def.id + "_" + registryName;
+    }
+
+    /**
+     * The weapons of the tiers of Jaam's Weaponry and its addons this mod takes over, in their namespace: the ones that mod
+     * meant to register (it did not, see DeferredRegisterMixin), hidden ones too, and the ones added to the tier. By now
+     * every mod was built, so what each meant to register is known.
+     */
+    private static void registerTaken(RegisterEvent event) {
+        if (!net.minecraft.core.registries.Registries.ITEM.equals(event.getRegistryKey())) {
+            return;
+        }
+        java.util.Set<ResourceLocation> done = new java.util.HashSet<>();
+        for (TierDefinition tier : TierLoader.getTiers()) {
+            if (!tier.base_mod || !tier.enabled) {
+                continue;
+            }
+            boolean any = BaseTiers.anyRegistered(tier);
+            if (tier.fromAddon() && !any) {
+                JaamsWeaponryExMod.LOGGER.warn("Tier '{}': {} registers none of its items (a mod it needs is missing?), "
+                        + "so no weapon of it is made", tier.id, tier.baseNamespace());
+                continue;
+            }
+            for (WeaponSpec spec : WeaponSpec.WEAPONS) {
+                if (spec.unique() || spec.name().endsWith("_bladed")) {
+                    continue;
+                }
+                ResourceLocation id = tier.baseId(spec.registryName());
+                boolean theirs = BaseTiers.registeredByBase(id);
+                if (BaseTiers.removed(id) || !theirs && !tier.weapons().contains(spec) || !done.add(id)) {
+                    continue;
+                }
+                ItemOwner owner = new ItemOwner(tier, spec);
+                event.register(net.minecraft.core.registries.Registries.ITEM, id, () -> {
+                    Item item = makeItem(tier, spec, repairOf(tier, spec));
+                    BaseTiers.own(item, owner);
+                    return item;
+                });
+            }
+        }
     }
 
     private static void bindOwners(RegisterEvent event) {
@@ -191,7 +297,9 @@ public final class TieredItems {
             List<RegistryObject<Item>> items = entry.weapons();
             List<WeaponSpec> specs = entry.specs();
             for (int i = 0; i < items.size() && i < specs.size(); i++) {
-                owners.put(items.get(i).get(), new ItemOwner(entry.definition(), specs.get(i)));
+                if (items.get(i).isPresent()) {
+                    owners.put(items.get(i).get(), new ItemOwner(entry.definition(), specs.get(i)));
+                }
             }
 
             if (entry.heavyIngot() != null && entry.doubleIngot() != null) {
@@ -211,21 +319,25 @@ public final class TieredItems {
         if (owner != null) {
             return owner;
         }
+        owner = BaseTiers.owner(stack.getItem());
+        if (owner != null) {
+            return owner;
+        }
         return byRegistryName(stack);
     }
 
     private static ItemOwner byRegistryName(ItemStack stack) {
         ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (key == null || !JaamsWeaponryExMod.ITEM_NAMESPACE.equals(key.getNamespace())) {
+        if (key == null) {
             return null;
         }
-        TierEntry entry = BY_REGISTRY_NAME.get(key.getPath());
+        TierEntry entry = BY_REGISTRY_NAME.get(key.toString());
         if (entry == null) {
             return null;
         }
         Item item = stack.getItem();
         for (RegistryObject<Item> candidate : entry.allItems()) {
-            if (candidate.get() == item) {
+            if (candidate.isPresent() && candidate.get() == item) {
                 return new ItemOwner(entry.definition(), specOf(entry, item));
             }
         }

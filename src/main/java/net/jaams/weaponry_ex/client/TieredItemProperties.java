@@ -31,9 +31,40 @@ public final class TieredItemProperties {
                     if (SLINGSHOT.equals(tier.specs().get(i).name())) {
                         makeSlingshot(tier.weapons().get(i).get());
                     }
+                    if (tier.specs().get(i).bow()) {
+                        makeBow(tier.weapons().get(i).get());
+                    } else if (tier.specs().get(i).crossbow()) {
+                        makeCrossbow(tier.weapons().get(i).get());
+                    }
                 }
             }
         });
+    }
+
+    /** As the vanilla bow: how far it is drawn, and whether it is. */
+    private static void makeBow(Item item) {
+        ItemProperties.register(item, ResourceLocation.parse("pull"), (stack, level, living, seed) ->
+                living == null || living.getUseItem() != stack ? 0.0F
+                        : (stack.getUseDuration() - living.getUseItemRemainingTicks()) / 20.0F);
+        ItemProperties.register(item, ResourceLocation.parse("pulling"), (stack, level, living, seed) ->
+                living != null && living.isUsingItem() && living.getUseItem() == stack ? 1.0F : 0.0F);
+    }
+
+    /** As the vanilla crossbow: loading, loaded, loaded with a firework. */
+    private static void makeCrossbow(Item item) {
+        ItemProperties.register(item, ResourceLocation.parse("pull"), (stack, level, living, seed) ->
+                living == null || net.minecraft.world.item.CrossbowItem.isCharged(stack) ? 0.0F
+                        : (stack.getUseDuration() - living.getUseItemRemainingTicks())
+                                / (float) net.minecraft.world.item.CrossbowItem.getChargeDuration(stack));
+        ItemProperties.register(item, ResourceLocation.parse("pulling"), (stack, level, living, seed) ->
+                living != null && living.isUsingItem() && living.getUseItem() == stack
+                        && !net.minecraft.world.item.CrossbowItem.isCharged(stack) ? 1.0F : 0.0F);
+        ItemProperties.register(item, ResourceLocation.parse("charged"), (stack, level, living, seed) ->
+                net.minecraft.world.item.CrossbowItem.isCharged(stack) ? 1.0F : 0.0F);
+        ItemProperties.register(item, ResourceLocation.parse("firework"), (stack, level, living, seed) ->
+                net.minecraft.world.item.CrossbowItem.isCharged(stack)
+                        && net.minecraft.world.item.CrossbowItem.containsChargedProjectile(stack, net.minecraft.world.item.Items.FIREWORK_ROCKET)
+                        ? 1.0F : 0.0F);
     }
 
     private static void makeSlingshot(Item item) {

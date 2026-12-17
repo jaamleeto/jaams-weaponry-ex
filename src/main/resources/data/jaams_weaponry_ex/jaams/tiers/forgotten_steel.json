@@ -1,0 +1,79 @@
+{
+    "id": "forgotten_steel",
+    "display_name": "Forgotten Steel",
+    "base_mod": true,
+    "base_namespace": "jaams_weaponry_ma",
+    "enabled": true,
+    "conditions": {
+        "mods": [
+            {
+                "modid": "warriorsofpastepoch",
+                "required": true
+            }
+        ]
+    },
+    "properties": {
+        "color": "#8E9AA4",
+        "original_look": true,
+        "durability": 800,
+        "speed": 6.2,
+        "attack_damage_bonus": -1.0,
+        "harvest_level": 2,
+        "enchantability": 14,
+        "repair_item": "warriorsofpastepoch:forgotten_steel_ingot",
+        "rarity": "common",
+        "fire_resistant": false,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "katana": {
+            "durability": 900
+        },
+        "broadsword": {
+            "durability": 1000
+        },
+        "zweihander": {
+            "durability": 1000
+        },
+        "shotgun": {
+            "durability": 1000,
+            "enchantability": 14
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "saw_cleaver_unfolded",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "shotgun"
+        ],
+        "base_tags": false
+    }
+}

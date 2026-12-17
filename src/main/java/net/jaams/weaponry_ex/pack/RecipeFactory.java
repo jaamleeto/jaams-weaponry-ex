@@ -38,27 +38,57 @@ public final class RecipeFactory {
     }
 
     public static void add(GeneratedPack resources, TierEntry tier) {
-        TierDefinition def = tier.definition();
-        RecipeType type = def.getRecipeType();
-        if (type == RecipeType.NONE) {
-            JaamsWeaponryExMod.LOGGER.debug("Tier '{}': recipe_type is 'none', no recipes generated. "
-                    + "Set \"recipe_type\" to \"normal\" or \"smithing\" plus a \"base_material\" to "
-                    + "generate them.", def.id);
-            return;
-        }
-        if (!def.hasBaseMaterial()) {
-            JaamsWeaponryExMod.LOGGER.warn("Tier '{}': recipe_type is '{}' but 'base_material' is missing, "
-                    + "no recipes generated.", def.id, type.name().toLowerCase(java.util.Locale.ROOT));
-            return;
-        }
+        add(resources, tier.definition());
+    }
 
+    /**
+     * The recipe that would be generated for one weapon of a definition (or for one of its materials, by its item
+     * name), for the editors' preview; null when there is none.
+     */
+    @javax.annotation.Nullable
+    public static JsonObject preview(TierDefinition def, String name) {
+        GeneratedPack pack = new GeneratedPack("jaams_weaponry_ex_preview", net.minecraft.server.packs.PackType.SERVER_DATA,
+                "pack.jaams_weaponry_ex.description", NAMESPACE, OWN);
+        try {
+            add(pack, def);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        WeaponSpec named = WeaponSpec.byName(name);
+        byte[] bytes = pack.bytes(recipe(named != null ? weaponPath(def, named.name(), named.registryName())
+                : "ex_" + def.id + "_" + name + "_recipe"));
+        return bytes == null ? null : GSON.fromJson(new String(bytes, java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+    }
+
+    private static void add(GeneratedPack resources, TierDefinition def) {
+        RecipeType type = def.getRecipeType();
         String id = def.id;
-        JsonObject material = ingredientValue(def.recipe.base_material.trim());
+        JsonObject material = def.hasBaseMaterial() ? ingredientValue(def.recipe.base_material.trim()) : null;
         String doubleIngot = OWN + ":" + def.doubleMaterialName();
         String heavyIngot = OWN + ":" + def.heavyMaterialName();
         if (!def.hasMaterials()) {
             doubleIngot = null;
             heavyIngot = null;
+        }
+        if (def.base_mod) {
+            // A tier of the base mod: its own material items ("double_diamond", "heavy_iron_ingot"), and its weapons
+            // left out lose their recipes (they still exist, for the worlds that have them).
+            ResourceLocation dblId = net.jaams.weaponry_ex.registry.BaseTiers.materialItem(def, "double");
+            ResourceLocation heavyId = net.jaams.weaponry_ex.registry.BaseTiers.materialItem(def, "heavy");
+            doubleIngot = dblId != null ? dblId.toString() : baseItem(def, "double_" + def.id, "double_" + def.id + "_ingot");
+            heavyIngot = heavyId != null ? heavyId.toString() : baseItem(def, "heavy_" + def.id, "heavy_" + def.id + "_ingot");
+            disableHidden(resources, def);
+        }
+        // The weapons with a recipe of their own: theirs, whatever the recipe type (and none for "none").
+        int own = ownRecipes(resources, def, material, doubleIngot, heavyIngot);
+        if (type == RecipeType.NONE) {
+            JaamsWeaponryExMod.LOGGER.debug("Tier '{}': recipe_type is 'none', {} recipe(s) of its own", id, own);
+            return;
+        }
+        if (material == null) {
+            JaamsWeaponryExMod.LOGGER.warn("Tier '{}': recipe_type is '{}' but 'base_material' is missing, "
+                    + "only the weapons' own recipes are generated.", id, type.name().toLowerCase(java.util.Locale.ROOT));
+            return;
         }
 
         checkCatalog();
@@ -68,8 +98,179 @@ public final class RecipeFactory {
             case SMITHING -> smithing(resources, def, material, doubleIngot, heavyIngot);
             case NONE -> 0;
         };
-        JaamsWeaponryExMod.LOGGER.debug("Tier '{}': generated {} recipe(s) for recipe_type '{}'",
-                def.id, count, type.name().toLowerCase(java.util.Locale.ROOT));
+        JaamsWeaponryExMod.LOGGER.debug("Tier '{}': generated {} recipe(s) for recipe_type '{}', {} of their own",
+                def.id, count, type.name().toLowerCase(java.util.Locale.ROOT), own);
+    }
+
+    /** Where a weapon's recipe goes: in place of the base mod's for one of its tiers, else a file of this mod. */
+    private static String weaponPath(TierDefinition def, String weapon, String registryName) {
+        return def.base_mod ? def.baseNamespace() + ":" + def.baseName(registryName) + "_recipe"
+                : "ex_" + def.id + "_" + weapon + "_recipe";
+    }
+
+    /** The first of these base mod items that exists, as an id; null when none does. */
+    @javax.annotation.Nullable
+    private static String baseItem(TierDefinition def, String... names) {
+        String namespace = def.baseNamespace();
+        for (String name : names) {
+            boolean ships = NAMESPACE.equals(namespace) ? net.jaams.weaponry_ex.pack.BaseLang.ships(name, true)
+                    : net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(new ResourceLocation(namespace, name));
+            if (ships) {
+                return namespace + ":" + name;
+            }
+        }
+        return null;
+    }
+
+    /** The base mod's recipes of the weapons a tier leaves out, turned off (a recipe whose condition is false). */
+    private static void disableHidden(GeneratedPack resources, TierDefinition def) {
+        for (WeaponSpec spec : WeaponSpec.WEAPONS) {
+            String name = def.baseNamespace() + ":" + def.baseName(spec.registryName());
+            boolean exists = net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(def, spec.registryName())
+                    || net.jaams.weaponry_ex.registry.BaseTiers.removed(def, spec.registryName());
+            if (spec.unique() || spec.name().endsWith("_bladed") || !exists
+                    || !net.jaams.weaponry_ex.registry.BaseTiers.hidden(def, spec)) {
+                continue;
+            }
+            JsonObject off = new JsonObject();
+            JsonArray conditions = new JsonArray();
+            JsonObject never = new JsonObject();
+            never.addProperty("type", "forge:false");
+            conditions.add(never);
+            off.add("conditions", conditions);
+            put(resources, name + "_recipe", off);
+            put(resources, name + "_recipe_alt", off);
+        }
+    }
+
+    /** Whether a weapon has a recipe of its own (then the tier's recipe type makes none for it). */
+    private static boolean hasOwn(TierDefinition def, String weapon) {
+        return def.weapon_recipes != null && def.weapon_recipes.get(weapon) != null;
+    }
+
+    private static int ownRecipes(GeneratedPack resources, TierDefinition def, JsonObject material, String doubleIngot,
+            String heavyIngot) {
+        if (def.weapon_recipes == null || def.weapon_recipes.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (WeaponSpec spec : def.weapons()) {
+            net.jaams.weaponry_ex.data.WeaponRecipe own = def.weapon_recipes.get(spec.name());
+            if (own == null || own.kind().equals("none")) {
+                continue;
+            }
+            JsonObject recipe = ownRecipe(def, spec, own, material, doubleIngot, heavyIngot);
+            if (recipe != null) {
+                put(resources, weaponPath(def, spec.name(), spec.registryName()), recipe);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @javax.annotation.Nullable
+    private static JsonObject ownRecipe(TierDefinition def, WeaponSpec spec, net.jaams.weaponry_ex.data.WeaponRecipe own,
+            JsonObject material, String doubleIngot, String heavyIngot) {
+        String result = net.jaams.weaponry_ex.registry.TieredItems.itemId(def, spec.registryName());
+        JsonObject recipe = new JsonObject();
+        switch (own.kind()) {
+            case "smithing" -> {
+                JsonObject template = cell(own.template, material, doubleIngot, heavyIngot);
+                JsonObject base = cell(own.base, material, doubleIngot, heavyIngot);
+                JsonObject addition = cell(own.addition, material, doubleIngot, heavyIngot);
+                if (template == null || base == null || addition == null) {
+                    JaamsWeaponryExMod.LOGGER.warn("'{}': the smithing recipe of '{}' misses a slot, it is left out", def.id,
+                            spec.name());
+                    return null;
+                }
+                recipe.addProperty("type", SMITHING_TRANSFORM);
+                recipe.add("template", template);
+                recipe.add("base", base);
+                recipe.add("addition", addition);
+                recipe.add("result", result(result));
+                return recipe;
+            }
+            case "shapeless" -> {
+                JsonArray ingredients = new JsonArray();
+                for (int i = 0; i < 9; i++) {
+                    JsonObject ingredient = cell(own.cell(i), material, doubleIngot, heavyIngot);
+                    if (ingredient != null) {
+                        ingredients.add(ingredient);
+                    }
+                }
+                if (ingredients.isEmpty()) {
+                    return null;
+                }
+                recipe.addProperty("type", "minecraft:crafting_shapeless");
+                recipe.addProperty("category", "equipment");
+                recipe.add("ingredients", ingredients);
+            }
+            default -> {
+                // The shape as it was put in the grid, without the empty rows and columns around it.
+                int top = 3, bottom = -1, left = 3, right = -1;
+                for (int i = 0; i < 9; i++) {
+                    if (!own.cell(i).isEmpty()) {
+                        top = Math.min(top, i / 3);
+                        bottom = Math.max(bottom, i / 3);
+                        left = Math.min(left, i % 3);
+                        right = Math.max(right, i % 3);
+                    }
+                }
+                if (bottom < 0) {
+                    return null;
+                }
+                JsonArray pattern = new JsonArray();
+                JsonObject key = new JsonObject();
+                java.util.Map<String, Character> letters = new java.util.LinkedHashMap<>();
+                for (int row = top; row <= bottom; row++) {
+                    StringBuilder line = new StringBuilder();
+                    for (int column = left; column <= right; column++) {
+                        String value = own.cell(row * 3 + column);
+                        if (value.isEmpty()) {
+                            line.append(' ');
+                            continue;
+                        }
+                        Character letter = letters.get(value);
+                        if (letter == null) {
+                            JsonObject ingredient = cell(value, material, doubleIngot, heavyIngot);
+                            if (ingredient == null) {
+                                return null;
+                            }
+                            letter = (char) ('a' + letters.size());
+                            letters.put(value, letter);
+                            key.add(String.valueOf(letter), ingredient);
+                        }
+                        line.append(letter);
+                    }
+                    pattern.add(line.toString());
+                }
+                recipe.addProperty("type", "minecraft:crafting_shaped");
+                recipe.addProperty("category", "equipment");
+                recipe.add("pattern", pattern);
+                recipe.add("key", key);
+            }
+        }
+        JsonObject out = result(result);
+        out.addProperty("count", Math.max(1, Math.min(64, own.count)));
+        recipe.add("result", out);
+        return recipe;
+    }
+
+    /** A cell: an item, a tag, or the tier's material ("@raw", "@double", "@heavy"); null when empty or unknown. */
+    @javax.annotation.Nullable
+    private static JsonObject cell(@javax.annotation.Nullable String value, JsonObject material, String doubleIngot,
+            String heavyIngot) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        if (v.startsWith("@")) {
+            if (material == null) {
+                return null;
+            }
+            return resolve(v, material, doubleIngot, heavyIngot);
+        }
+        return ingredientValue(v);
     }
 
     private static void checkCatalog() {
@@ -78,7 +279,10 @@ public final class RecipeFactory {
         }
         Set<String> weapons = new LinkedHashSet<>();
         for (WeaponSpec weapon : WeaponSpec.WEAPONS) {
-            weapons.add(weapon.name());
+            if (!weapon.unique()) {
+                // The unique weapons have no recipe of a tier: only their own (weapon_recipes).
+                weapons.add(weapon.name());
+            }
         }
         Set<String> specs = new LinkedHashSet<>();
         for (RecipeSpec spec : RecipeSpec.RECIPES) {
@@ -105,7 +309,7 @@ public final class RecipeFactory {
         }
         List<RecipeSpec> specs = new ArrayList<>();
         for (RecipeSpec spec : RecipeSpec.RECIPES) {
-            if (owned.contains(spec.weapon())) {
+            if (owned.contains(spec.weapon()) && !hasOwn(def, spec.weapon())) {
                 specs.add(spec);
             }
         }
@@ -136,8 +340,8 @@ public final class RecipeFactory {
                     resolve(entry.getValue(), material, doubleIngot, heavyIngot));
         }
         recipe.add("key", key);
-        recipe.add("result", result(OWN + ":" + def.id + "_" + registryName(spec)));
-        put(resources, "ex_" + def.id + "_" + spec.weapon() + "_recipe", recipe);
+        recipe.add("result", result(net.jaams.weaponry_ex.registry.TieredItems.itemId(def, registryName(spec))));
+        put(resources, weaponPath(def, spec.weapon(), registryName(spec)), recipe);
         return 1;
     }
 
@@ -189,7 +393,13 @@ public final class RecipeFactory {
             String baseTier, String template, String table, boolean vanillaTable,
             JsonObject material, String doubleIngot, String heavyIngot, List<String> crafted) {
         String basePath = baseTier + "_" + registryName(spec);
-        if (!baseItemExists(basePath)) {
+        // An upgrade from another definition of this mod: its weapon is the base.
+        String extended = net.jaams.weaponry_ex.data.TierUpgrades.extendedTier(baseTier);
+        String baseItem = extended != null ? OWN + ":" + extended + "_" + registryName(spec) : NAMESPACE + ":" + basePath;
+        boolean baseExists = extended != null
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(new net.minecraft.resources.ResourceLocation(baseItem))
+                : baseItemExists(basePath);
+        if (!baseExists) {
 
             crafted.add(spec.weapon());
             return craft(resources, def, spec, material, doubleIngot, heavyIngot);
@@ -197,13 +407,13 @@ public final class RecipeFactory {
         JsonObject recipe = new JsonObject();
         recipe.addProperty("type", vanillaTable ? SMITHING_TRANSFORM : TABLE_SMITHING_TRANSFORM);
         recipe.add("template", item(template));
-        recipe.add("base", item(NAMESPACE + ":" + basePath));
+        recipe.add("base", item(baseItem));
         recipe.add("addition", resolve(spec.smithingAddition(), material, doubleIngot, heavyIngot));
-        recipe.add("result", result(OWN + ":" + def.id + "_" + registryName(spec)));
+        recipe.add("result", result(net.jaams.weaponry_ex.registry.TieredItems.itemId(def, registryName(spec))));
         if (!vanillaTable) {
             recipe.addProperty("smithing_table", table);
         }
-        put(resources, "ex_" + def.id + "_" + spec.weapon() + "_recipe", recipe);
+        put(resources, weaponPath(def, spec.weapon(), registryName(spec)), recipe);
         return 1;
     }
 
@@ -223,8 +433,11 @@ public final class RecipeFactory {
         return def.hasBaseMaterial() ? ingredientValue(def.recipe.base_material.trim()) : null;
     }
 
+    /** A recipe file: "path" in the base mod's namespace, or "namespace:path". */
     private static ResourceLocation recipe(String path) {
-        return ResourceLocation.tryBuild(NAMESPACE, "recipes/" + path + ".json");
+        int colon = path.indexOf(':');
+        return colon < 0 ? ResourceLocation.tryBuild(NAMESPACE, "recipes/" + path + ".json")
+                : ResourceLocation.tryBuild(path.substring(0, colon), "recipes/" + path.substring(colon + 1) + ".json");
     }
 
     private static void put(GeneratedPack resources, String path, JsonObject recipe) {

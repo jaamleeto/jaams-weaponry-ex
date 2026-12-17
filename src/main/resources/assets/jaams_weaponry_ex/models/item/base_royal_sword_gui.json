@@ -1,0 +1,7 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_royal_sword_0",
+    "layer1": "jaams_weaponry_ex:item/base_royal_sword_1"
+  }
+}

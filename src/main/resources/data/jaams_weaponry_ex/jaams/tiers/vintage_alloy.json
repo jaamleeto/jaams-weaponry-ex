@@ -1,0 +1,80 @@
+{
+    "id": "vintage_alloy",
+    "display_name": "Vintage Alloy",
+    "base_mod": true,
+    "base_namespace": "jaams_weaponry_ma",
+    "base_prefix": "vintage",
+    "enabled": true,
+    "conditions": {
+        "mods": [
+            {
+                "modid": "gnumus",
+                "required": true
+            }
+        ]
+    },
+    "properties": {
+        "color": "#B38B55",
+        "original_look": true,
+        "durability": 900,
+        "speed": 6.3,
+        "attack_damage_bonus": -1.0,
+        "harvest_level": 2,
+        "enchantability": 14,
+        "repair_item": "gnumus:vintage_alloy_ingot",
+        "rarity": "common",
+        "fire_resistant": false,
+        "dyeable": false
+    },
+    "recipe": {
+        "recipe_type": "none"
+    },
+    "weapon_stats": {
+        "katana": {
+            "durability": 1000
+        },
+        "broadsword": {
+            "durability": 1100
+        },
+        "zweihander": {
+            "durability": 1100
+        },
+        "scattergun": {
+            "durability": 1100,
+            "enchantability": 14
+        }
+    },
+    "tier": {
+        "left_out": "hide",
+        "only_items": [
+            "dagger",
+            "dagger_reverse",
+            "knuckle",
+            "cleaver",
+            "ring",
+            "kama",
+            "claw",
+            "spear",
+            "machete",
+            "katar",
+            "sickle",
+            "butterfly_sword",
+            "hook_sword",
+            "katana",
+            "saw_cleaver",
+            "saw_cleaver_unfolded",
+            "scythe",
+            "twinblade",
+            "battle_axe",
+            "greatsword",
+            "longsword",
+            "broadsword",
+            "zweihander",
+            "buster_sword",
+            "hammer",
+            "greathammer",
+            "scattergun"
+        ],
+        "base_tags": false
+    }
+}

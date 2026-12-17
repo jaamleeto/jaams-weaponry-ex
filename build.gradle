@@ -72,6 +72,9 @@ dependencies {
 
     // JEI
     implementation fg.deobf("curse.maven:jei-238222:8964933")
+    // Addons of Jaam's Weaponry whose tiers can be edited (only to run them in dev; nothing of theirs is referenced)
+    implementation fg.deobf("curse.maven:jaams-weaponry-mongoose-addon-1619376:8481054")
+    implementation fg.deobf("curse.maven:jaams-weaponry-caverns-chasms-1617623:9368196")
 
     // Other
     implementation fg.deobf("curse.maven:configured-457570:5180900")

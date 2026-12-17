@@ -1,0 +1,34 @@
+{
+  "parent": "item/generated",
+  "loader": "forge:separate_transforms",
+  "textures": {
+    "layer0": "jaams_weaponry_ex:item/base_royal_spear_0",
+    "layer1": "jaams_weaponry_ex:item/base_royal_spear_1"
+  },
+  "base": {
+    "parent": "jaams_weaponry_ex:item/base_royal_spear_gui"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_gui"
+    },
+    "ground": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_gui"
+    },
+    "fixed": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_gui"
+    },
+    "firstperson_righthand": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_handheld"
+    },
+    "firstperson_lefthand": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_handheld"
+    },
+    "thirdperson_righthand": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_handheld"
+    },
+    "thirdperson_lefthand": {
+      "parent": "jaams_weaponry_ex:item/base_royal_spear_handheld"
+    }
+  }
+}

@@ -36,7 +36,7 @@ public class TieredAxeItem extends ShineriteAxeItem {
 
     @Override
     public int getEnchantmentValue() {
-        return enchantValue;
+        return TierItemHooks.enchantability(tier, this, enchantValue);
     }
 
     @Override
@@ -50,5 +50,29 @@ public class TieredAxeItem extends ShineriteAxeItem {
         boolean result = super.hurtEnemy(stack, target, attacker);
         TierHitEffects.apply(tier, target, attacker, stack);
         return result;
+    }
+    /** Its own attack damage and speed, and the extra attributes, read from the definition while the game runs. */
+    @Override
+    public com.google.common.collect.Multimap<net.minecraft.world.entity.ai.attributes.Attribute,
+            net.minecraft.world.entity.ai.attributes.AttributeModifier> getAttributeModifiers(
+            net.minecraft.world.entity.EquipmentSlot slot, ItemStack stack) {
+        return TierItemHooks.attributes(tier, this, slot, super.getAttributeModifiers(slot, stack));
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        return TierItemHooks.foil(tier, super.isFoil(stack));
+    }
+
+    /** Its name in the colour and style of the definition, read while the game runs. */
+    @Override
+    public net.minecraft.network.chat.Component getName(ItemStack stack) {
+        return TierItemHooks.name(tier, super.getName(stack));
+    }
+
+    /** The rarity of the definition, read while the game runs (enchanted, one step up, as the game does). */
+    @Override
+    public net.minecraft.world.item.Rarity getRarity(ItemStack stack) {
+        return TierItemHooks.rarity(tier, stack, super.getRarity(stack));
     }
 }

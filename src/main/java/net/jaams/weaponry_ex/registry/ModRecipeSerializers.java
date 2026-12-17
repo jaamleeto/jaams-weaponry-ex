@@ -18,6 +18,12 @@ public final class ModRecipeSerializers {
     public static final RegistryObject<TableSmithingTransformRecipeSerializer> TABLE_SMITHING_TRANSFORM =
             SERIALIZERS.register("smithing_transform", TableSmithingTransformRecipeSerializer::new);
 
+    /** Dyeing at a crafting table, minding "dyeable" (it takes the place of the base mod's dye recipe). */
+    public static final RegistryObject<net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer<
+            net.jaams.weaponry_ex.recipe.WeaponryDyeRecipe>> DYEABLE = SERIALIZERS.register("dyeable",
+                    () -> new net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer<>(
+                            net.jaams.weaponry_ex.recipe.WeaponryDyeRecipe::new));
+
     private ModRecipeSerializers() {
     }
 
