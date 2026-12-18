@@ -9,7 +9,10 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-/** Says in the chat, once the player is in, which tiers have other values on the server (see {@link TierSync}). */
+/**
+ * Uses the server's values once the player is in, and this game's own again when it leaves (see {@link TierSync} and
+ * {@link TierSyncClient}).
+ */
 @Mod.EventBusSubscriber(modid = JaamsWeaponryExMod.MODID, value = Dist.CLIENT)
 public final class TierSyncNotice {
 
@@ -18,9 +21,15 @@ public final class TierSyncNotice {
 
     @SubscribeEvent
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
-        Component message = TierSync.takePending();
+        Component message = TierSyncClient.useServer(TierSync.takePending(), false);
         if (message != null) {
             event.getPlayer().displayClientMessage(message, false);
         }
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        TierSync.takePending();
+        TierSyncClient.restore();
     }
 }

@@ -9,7 +9,8 @@ import javax.annotation.Nullable;
  * and for the editors' previews:
  * <ol>
  * <li>a mask moves pixels between the material (layer 0), the handle (layer 1) and the decoration (layer 2, drawn
- * untinted), or takes them out;</li>
+ * untinted), or takes them out; a weapon whose default textures have a third layer of their own (a chain, a string)
+ * starts with those pixels as decoration;</li>
  * <li>a handle with a colour is made grey (so the colour multiplies evenly), or coloured by its palette;</li>
  * <li>the material is coloured by its palette: each pixel the colour at the place of its shade, from the darkest
  * pixel (the first colour) to the lightest (the last).</li>
@@ -46,6 +47,12 @@ public final class TextureRecipe {
      */
     public static Layers make(int[] material, @Nullable int[] handle, int width, int height, @Nullable List<String> mask,
             @Nullable int[] palette, @Nullable int[] handlePalette, boolean greyHandle) {
+        return make(material, handle, null, width, height, mask, palette, handlePalette, greyHandle);
+    }
+
+    /** The same, with the default textures' third layer (never tinted; null when there is none). */
+    public static Layers make(int[] material, @Nullable int[] handle, @Nullable int[] decoration, int width, int height,
+            @Nullable List<String> mask, @Nullable int[] palette, @Nullable int[] handlePalette, boolean greyHandle) {
         int n = width * height;
         int[] layer0 = new int[n];
         int[] layer1 = new int[n];
@@ -53,9 +60,25 @@ public final class TextureRecipe {
         for (int i = 0; i < n; i++) {
             int m = i < material.length ? material[i] : 0;
             int h = handle != null && i < handle.length ? handle[i] : 0;
-            boolean handleOnTop = alpha(h) != 0;
-            int top = handleOnTop ? h : m;
-            switch (at(mask, i % width, i / width, width, height)) {
+            int d = decoration != null && i < decoration.length ? decoration[i] : 0;
+            boolean decorationOnTop = alpha(d) != 0;
+            boolean handleOnTop = decorationOnTop || alpha(h) != 0;
+            int top = decorationOnTop ? d : alpha(h) != 0 ? h : m;
+            char kind = at(mask, i % width, i / width, width, height);
+            if (decorationOnTop && kind != 'm' && kind != 'h' && kind != '.') {
+                // The default decoration stays decoration (a mask can move it to the material or the handle).
+                if (layer2 == null) {
+                    layer2 = new int[n];
+                }
+                layer2[i] = d;
+                if (kind == 'd') {
+                    continue;
+                }
+                layer0[i] = m;
+                layer1[i] = h;
+                continue;
+            }
+            switch (kind) {
                 case 'm' -> layer0[i] = handleOnTop ? grey(top) : top;
                 case 'h' -> layer1[i] = top;
                 case 'd' -> {

@@ -177,8 +177,9 @@ public final class TieredItems {
         Integer ownUses = tier.stats(spec).durability;
         int uses = ownUses != null ? Math.max(1, ownUses) : tier.properties.durability + spec.usesOffset();
         Item.Properties props = props(tier);
-        // The weapon's own colour (textures.weapons), else the tier's: what dyeing starts from.
-        int color = tier.look(spec).color();
+        // The weapon's own colour (textures.weapons), else the tier's: what dyeing starts from. A weapon of the original
+        // mod with its own textures starts from white, as that mod's does (so it looks the same undyed).
+        int color = tier.base_mod && tier.properties.original_look ? 0xFFFFFFFF : tier.look(spec).color();
         int enchant = tier.properties.enchantability + spec.enchantOffset();
         if (spec.unique()) {
             // One of the base mod's own weapons, with the tier's numbers (see UniqueHooks).
@@ -259,14 +260,25 @@ public final class TieredItems {
             return;
         }
         java.util.Set<ResourceLocation> done = new java.util.HashSet<>();
+        if (!BaseTiers.active()) {
+            // The mixin did not run (the jar was built without "MixinConfigs"): the base mod and its addons register
+            // their own weapons, so none is made here; registering them again would replace theirs.
+            if (TierLoader.getTiers().stream().anyMatch(tier -> tier.base_mod && tier.enabled)) {
+                JaamsWeaponryExMod.LOGGER.error("The tiers of Jaam's Weaponry and its addons are not taken over: this "
+                        + "mod's mixins are not loaded (its jar has no 'MixinConfigs' entry). Their weapons stay the "
+                        + "original mod's.");
+            }
+            return;
+        }
         for (TierDefinition tier : TierLoader.getTiers()) {
             if (!tier.base_mod || !tier.enabled) {
                 continue;
             }
-            boolean any = BaseTiers.anyRegistered(tier);
-            if (tier.fromAddon() && !any) {
-                JaamsWeaponryExMod.LOGGER.warn("Tier '{}': {} registers none of its items (a mod it needs is missing?), "
-                        + "so no weapon of it is made", tier.id, tier.baseNamespace());
+            if (!BaseTiers.anyRegistered(tier)) {
+                // That mod does not make this tier (it needs another mod: Rosegold needs Caves and Depths, Shinerite
+                // Jaam's Shinerite...): nothing of it is made here either.
+                JaamsWeaponryExMod.LOGGER.info("Tier '{}': {} does not make it here (a mod it needs is missing), so "
+                        + "it is left out", tier.id, tier.baseNamespace());
                 continue;
             }
             for (WeaponSpec spec : WeaponSpec.WEAPONS) {

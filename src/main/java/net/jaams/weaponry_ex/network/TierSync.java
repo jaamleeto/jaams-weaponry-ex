@@ -36,33 +36,49 @@ import net.minecraftforge.network.simple.SimpleChannel;
  * differs:
  * <ul>
  * <li>a tier missing on one side, or made of other weapons: the client is disconnected with the list;</li>
- * <li>the same weapons with other values (colours, effects, numbers): the player joins and is told in the chat,
- * since only some of it shows (the server decides the effects; the client draws the looks).</li>
+ * <li>the same weapons with other values (colours, effects, numbers): the player joins, and while connected the
+ * client uses the server's values for everything that needs no restart (looks, names, tooltips, effects, stats of
+ * the weapons, recipes); its own come back when it leaves. What only a restart changes (durability, tier numbers) is
+ * listed in the chat.</li>
  * </ul>
- * Nothing is sent to a client of the same game (singleplayer, LAN host).
+ * After {@code /jaams weaponry ex reload} the server sends its values again to every player. Nothing is sent to a
+ * client of the same game (singleplayer, LAN host): it shares the definitions.
  */
 public final class TierSync {
 
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
+    /** The most a definition may take once unpacked (a guard against a broken packet). */
+    private static final int MAX_DEFINITION = 4 * 1024 * 1024;
+    /** The most all definitions may take packed in the login packet (its payload is limited to 1 MiB). */
+    private static final int MAX_PACKED = 900 * 1024;
     private static final Gson GSON = new Gson();
     private static final int MAX_LINES = 8;
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
-            .named(new ResourceLocation(JaamsWeaponryExMod.MODID, "tiers"))
+            .named(ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "tiers"))
             .networkProtocolVersion(() -> VERSION)
-            .clientAcceptedVersions(version -> true)
-            .serverAcceptedVersions(version -> true)
+            // The mod makes items, so it is on both sides; another version would read the packets wrongly.
+            .clientAcceptedVersions(VERSION::equals)
+            .serverAcceptedVersions(VERSION::equals)
             .simpleChannel();
 
-    /** What the chat says once the player is in, when only values differ (null: nothing). */
-    @Nullable
-    private static volatile Component pending;
+    /** The server's definitions (id to JSON) whose values differ from this game's, kept until the player is in. */
+    private static volatile Map<String, String> pending = Map.of();
 
     private TierSync() {
     }
 
-    /** One tier as the other side compares it: its id, its items, and a checksum of everything else. */
-    public record Summary(String id, List<String> items, long checksum) {
+    /**
+     * One tier as the other side compares it: its id, its items, a checksum of everything else, and the definition
+     * itself (packed JSON; empty when it did not fit).
+     */
+    public record Summary(String id, List<String> items, long checksum, byte[] data) {
+
+        /** The definition's JSON, or null when it was not sent or can not be read. */
+        @Nullable
+        public String json() {
+            return unpack(data);
+        }
     }
 
     public static final class Tiers implements IntSupplier {
@@ -91,29 +107,51 @@ public final class TierSync {
         }
 
         void encode(FriendlyByteBuf buf) {
-            buf.writeVarInt(tiers.size());
-            for (Summary summary : tiers) {
-                buf.writeUtf(summary.id());
-                buf.writeVarInt(summary.items().size());
-                summary.items().forEach(buf::writeUtf);
-                buf.writeLong(summary.checksum());
-            }
+            writeSummaries(buf, tiers);
         }
 
         static Tiers decode(FriendlyByteBuf buf) {
-            int count = buf.readVarInt();
-            List<Summary> tiers = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) {
-                String id = buf.readUtf();
-                int items = buf.readVarInt();
-                List<String> names = new ArrayList<>(items);
-                for (int j = 0; j < items; j++) {
-                    names.add(buf.readUtf());
-                }
-                tiers.add(new Summary(id, names, buf.readLong()));
-            }
-            return new Tiers(tiers);
+            return new Tiers(readSummaries(buf));
         }
+    }
+
+    /** Sent while playing, after the server read its files again: its values for every tier. */
+    public record Update(List<Summary> tiers) {
+
+        void encode(FriendlyByteBuf buf) {
+            writeSummaries(buf, tiers);
+        }
+
+        static Update decode(FriendlyByteBuf buf) {
+            return new Update(readSummaries(buf));
+        }
+    }
+
+    private static void writeSummaries(FriendlyByteBuf buf, List<Summary> tiers) {
+        buf.writeVarInt(tiers.size());
+        for (Summary summary : tiers) {
+            buf.writeUtf(summary.id());
+            buf.writeVarInt(summary.items().size());
+            summary.items().forEach(buf::writeUtf);
+            buf.writeLong(summary.checksum());
+            buf.writeByteArray(summary.data());
+        }
+    }
+
+    private static List<Summary> readSummaries(FriendlyByteBuf buf) {
+        int count = buf.readVarInt();
+        List<Summary> tiers = new ArrayList<>(Math.min(count, 4096));
+        for (int i = 0; i < count; i++) {
+            String id = buf.readUtf();
+            int items = buf.readVarInt();
+            List<String> names = new ArrayList<>(Math.min(items, 4096));
+            for (int j = 0; j < items; j++) {
+                names.add(buf.readUtf());
+            }
+            long checksum = buf.readLong();
+            tiers.add(new Summary(id, names, checksum, buf.readByteArray(MAX_PACKED)));
+        }
+        return tiers;
     }
 
     public static final class Ack implements IntSupplier {
@@ -149,17 +187,76 @@ public final class TierSync {
                 .decoder(buf -> new Ack())
                 .consumerNetworkThread(HandshakeHandler.indexFirst((handler, ack, context) -> context.get().setPacketHandled(true)))
                 .add();
+        CHANNEL.messageBuilder(Update.class, 2, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(Update::encode)
+                .decoder(Update::decode)
+                .consumerMainThread(TierSync::onUpdate)
+                .add();
+    }
+
+    /** Sends this server's values to every player but the one playing on it (singleplayer, LAN host). */
+    public static void sendToPlayers(net.minecraft.server.MinecraftServer server) {
+        List<net.minecraft.server.level.ServerPlayer> players = new ArrayList<>();
+        for (net.minecraft.server.level.ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!server.isSingleplayerOwner(player.getGameProfile())) {
+                players.add(player);
+            }
+        }
+        if (players.isEmpty()) {
+            return;
+        }
+        Update update = new Update(local());
+        for (net.minecraft.server.level.ServerPlayer player : players) {
+            CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player), update);
+        }
+    }
+
+    private static void onUpdate(Update message, Supplier<NetworkEvent.Context> context) {
+        context.get().setPacketHandled(true);
+        net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(net.minecraftforge.api.distmarker.Dist.CLIENT,
+                () -> () -> net.jaams.weaponry_ex.client.TierSyncClient.update(message.tiers()));
     }
 
     /** The tiers of this game, as they are compared. */
     public static List<Summary> local() {
         List<Summary> out = new ArrayList<>();
+        int packed = 0;
         for (TieredItems.TierEntry entry : TieredItems.entries()) {
             List<String> items = new ArrayList<>();
             entry.allItems().forEach(item -> items.add(item.getId().toString()));
-            out.add(new Summary(entry.definition().id, items, checksum(entry.definition())));
+            byte[] data = pack(GSON.toJson(entry.definition()));
+            if (packed + data.length > MAX_PACKED) {
+                JaamsWeaponryExMod.LOGGER.warn("The definition of '{}' is not sent to the players: the packet would be too big",
+                        entry.definition().id);
+                data = new byte[0];
+            }
+            packed += data.length;
+            out.add(new Summary(entry.definition().id, items, checksum(entry.definition()), data));
         }
         return out;
+    }
+
+    private static byte[] pack(String json) {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream out = new java.util.zip.GZIPOutputStream(bytes)) {
+            out.write(json.getBytes(StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            return new byte[0];
+        }
+        return bytes.toByteArray();
+    }
+
+    @Nullable
+    private static String unpack(byte[] data) {
+        if (data == null || data.length == 0) {
+            return null;
+        }
+        try (java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(data))) {
+            byte[] read = in.readNBytes(MAX_DEFINITION + 1);
+            return read.length > MAX_DEFINITION ? null : new String(read, StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return null;
+        }
     }
 
     /** A checksum of what a definition holds (its JSON as the loader read it). */
@@ -187,15 +284,23 @@ public final class TierSync {
             context.get().getNetworkManager().disconnect(comparison.disconnect());
             return;
         }
-        pending = comparison.changed().isEmpty() ? null : comparison.chat();
+        Map<String, String> differing = new LinkedHashMap<>();
+        for (Summary theirs : message.tiers()) {
+            if (comparison.changed().contains(theirs.id())) {
+                String json = theirs.json();
+                if (json != null) {
+                    differing.put(theirs.id(), json);
+                }
+            }
+        }
+        pending = differing;
         CHANNEL.reply(new Ack(), context.get());
     }
 
-    /** The message for the chat, once (the client shows it when the player is in). */
-    @Nullable
-    public static Component takePending() {
-        Component out = pending;
-        pending = null;
+    /** The server's definitions that differ from this game's, once (used when the player is in). */
+    public static Map<String, String> takePending() {
+        Map<String, String> out = pending;
+        pending = Map.of();
         return out;
     }
 
@@ -225,11 +330,6 @@ public final class TierSync {
                     + (ids.size() > 6 ? " (+" + (ids.size() - 6) + ")" : "");
             text.append("\n\n").append(Component.translatable(key, shown).withStyle(ChatFormatting.WHITE));
             return lines + 1;
-        }
-
-        Component chat() {
-            return Component.translatable("jaams_weaponry_ex.sync.changed", String.join(", ", changed))
-                    .withStyle(ChatFormatting.YELLOW);
         }
 
         String log() {

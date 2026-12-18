@@ -17,7 +17,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "minecraft:diamond"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "shotgun": {
@@ -55,6 +61,7 @@
             "greathammer",
             "shotgun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_electrum_ingot"
     }
 }

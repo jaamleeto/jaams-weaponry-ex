@@ -2,7 +2,8 @@
   "parent": "item/bow",
   "textures": {
     "layer0": "jaams_weaponry_ex:item/base_royal_bow_0",
-    "layer1": "jaams_weaponry_ex:item/base_royal_bow_1"
+    "layer1": "jaams_weaponry_ex:item/base_royal_bow_1",
+    "layer2": "jaams_weaponry_ex:item/base_royal_bow_2"
   },
   "overrides": [
     {

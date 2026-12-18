@@ -103,8 +103,8 @@ public final class WeaponryConfigScreen extends Screen {
         this.parent = parent;
     }
 
-    public static void register() {
-        ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
+    public static void register(ModLoadingContext context) {
+        context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                 () -> new ConfigScreenHandler.ConfigScreenFactory((minecraft, parent) -> new WeaponryConfigScreen(parent)));
     }
 
@@ -301,6 +301,9 @@ public final class WeaponryConfigScreen extends Screen {
                 Component.translatable("screen.jaams_weaponry_ex.tool.tier_editor"), TierEditorScreen::new));
         tools.add(new Tool(Section.EDITORS, Component.translatable("screen.jaams_weaponry_ex.weapon_editor"),
                 Component.translatable("screen.jaams_weaponry_ex.tool.weapon_editor"), WeaponEditorScreen::new));
+        tools.add(new Tool(Section.EDITORS, Component.translatable("screen.jaams_weaponry_ex.tab_editor"),
+                Component.translatable("screen.jaams_weaponry_ex.tool.tab_editor"),
+                net.jaams.weaponry_ex.screen.editor.TabEditorScreen::new));
         tools.add(new Tool(Section.FILES, Component.translatable("screen.jaams_weaponry_ex.problems"),
                 Component.translatable("screen.jaams_weaponry_ex.tool.problems"), this::allProblems));
         tools.add(new Tool(Section.FILES, Component.translatable("screen.jaams_weaponry_ex.tool.folder"),
@@ -471,22 +474,29 @@ public final class WeaponryConfigScreen extends Screen {
                 slot(graphics, made.get(i).name(), null, def, color, x, sy, mouseX, mouseY, body);
             }
             y += (made.size() + perRow - 1) / perRow * 20 + 6;
-            if (def != null) {
+            if (def != null && def.hasMaterials()) {
                 y = section(graphics, Component.translatable("screen.jaams_weaponry_ex.preview.materials"), body.x() + 4, y, right);
                 TierSection.MaterialType type = def.getMaterialType();
-                slot(graphics, null, type.baseModelName(TierSection.Density.HEAVY), def, color, body.x() + 4, y, mouseX, mouseY, body);
-                Vanilla.scrolling(graphics, font, def.naturalHeavyName(), body.x() + 26, y + 5, 120, 0xC0C0C0, false);
-                int x2 = body.x() + 4 + Math.min(160, (right - body.x()) / 2);
-                slot(graphics, null, type.baseModelName(TierSection.Density.LIGHT), def, color, x2, y, mouseX, mouseY, body);
-                Vanilla.scrolling(graphics, font, def.naturalDoubleName(), x2 + 22, y + 5, right - x2 - 22, 0xC0C0C0, false);
-                y += 26;
+                // Side by side when both names have room, else one under the other: a name never runs over the other.
+                int left = body.x() + 4;
+                boolean stacked = right - left < 2 * 110;
+                int x2 = stacked ? left : left + (right - left) / 2;
+                int y2 = stacked ? y + 22 : y;
+                slot(graphics, null, type.baseModelName(TierSection.Density.HEAVY), def, color, left, y, mouseX, mouseY, body);
+                Vanilla.scrolling(graphics, font, def.naturalHeavyName(), left + 22, y + 5,
+                        (stacked ? right : x2 - 6) - (left + 22), 0xC0C0C0, false);
+                slot(graphics, null, type.baseModelName(TierSection.Density.LIGHT), def, color, x2, y2, mouseX, mouseY, body);
+                Vanilla.scrolling(graphics, font, def.naturalDoubleName(), x2 + 22, y2 + 5, right - x2 - 22, 0xC0C0C0, false);
+                y = y2 + 26;
             }
         } else {
             WeaponSpec spec = WeaponSpec.byName(DefinitionFiles.string(entry.json(), "weapon").trim());
             y = section(graphics, Component.translatable("screen.jaams_weaponry_ex.preview.weapon"), body.x() + 4, y, right);
             if (spec != null) {
                 Vanilla.entityBox(graphics, body.x() + 4, y, body.x() + 4 + 56, y + 56);
-                if (def != null) {
+                if (WeaponIcon.original(graphics, def, spec, body.x() + 8, y + 4, 3)) {
+                    // A tier of the base mod with its own textures: its item as the game has it.
+                } else if (def != null) {
                     WeaponIcon.weapon(graphics, spec.name(), def.look(spec), body.x() + 8, y + 4, 3);
                 } else {
                     WeaponIcon.weapon(graphics, spec.name(), color, body.x() + 8, y + 4, 3);
@@ -545,6 +555,12 @@ public final class WeaponryConfigScreen extends Screen {
         if (report.count(TierIssue.Severity.ERROR) > 0) {
             return Component.translatable("screen.jaams_weaponry_ex.note.errors").withStyle(ChatFormatting.RED);
         }
+        // Conditions: not loaded with the mods installed now (a tier of Jaam's Weaponry: turned off).
+        TierDefinition def = definition(entry);
+        if (def != null && def.conditions != null && !def.conditions.matches()) {
+            return Component.translatable("screen.jaams_weaponry_ex.note.needs", String.join(", ", def.conditions.unmet()))
+                    .withStyle(ChatFormatting.GOLD);
+        }
         if (entry.origin() != Origin.JAR && entry.needsRestart()) {
             return Component.translatable("screen.jaams_weaponry_ex.note.restart").withStyle(ChatFormatting.YELLOW);
         }
@@ -559,12 +575,23 @@ public final class WeaponryConfigScreen extends Screen {
 
     @Nullable
     private static TierDefinition definition(Entry entry) {
-        try {
-            return DefinitionFiles.GSON.fromJson(entry.json(), TierDefinition.class);
-        } catch (RuntimeException e) {
-            return null;
+        // Read once per file shown (it was read on every frame, and its looks worked out again each time).
+        if (entry.json() == parsedJson) {
+            return parsed;
         }
+        parsedJson = entry.json();
+        try {
+            parsed = DefinitionFiles.GSON.fromJson(entry.json(), TierDefinition.class);
+        } catch (RuntimeException e) {
+            parsed = null;
+        }
+        return parsed;
     }
+
+    @Nullable
+    private static com.google.gson.JsonObject parsedJson;
+    @Nullable
+    private static TierDefinition parsed;
 
     private int section(GuiGraphics graphics, Component name, int x, int y, int right) {
         Vanilla.scrolling(graphics, font, name.copy().withStyle(ChatFormatting.GOLD), x, y, right - x, 0xFFFFFF, false);
@@ -578,7 +605,9 @@ public final class WeaponryConfigScreen extends Screen {
         graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF8B8B8B);
         if (weapon != null) {
             WeaponSpec spec = WeaponSpec.byName(weapon);
-            if (def != null && spec != null) {
+            if (WeaponIcon.original(graphics, def, spec, x + 1, y + 1, 1)) {
+                // A tier of the base mod with its own textures: its item as the game has it.
+            } else if (def != null && spec != null) {
                 WeaponIcon.weapon(graphics, weapon, def.look(spec), x + 1, y + 1, 1);
             } else {
                 WeaponIcon.weapon(graphics, weapon, color, x + 1, y + 1, 1);

@@ -12,8 +12,6 @@ authors = "Jaamleeto"
 description = "Allows creating custom weapons and tiers for Jaam's Weaponry via config files. Tiers automatically generate full weapon sets, all fully customizable with custom properties, recipes, tooltips, tags, and mechanics."
 issueTrackerURL="https://github.com/jaamleeto/jaams-weaponry-ex/issues"
 
-[[mixins]]
-config="mixins.jaams_weaponry_ex.json"
 
 [[dependencies.jaams_weaponry_ex]]
     modId = "forge"
@@ -26,7 +24,22 @@ config="mixins.jaams_weaponry_ex.json"
     modId = "jaams_weaponry"
     mandatory = true
     versionRange = "[1.0,)"
-    ordering = "NONE"
+    ordering = "AFTER"
+    side = "BOTH"
+
+# Built after the addons too: the tiers of theirs it registers without the mods they wait for are found then.
+[[dependencies.jaams_weaponry_ex]]
+    modId = "jaams_weaponry_cc"
+    mandatory = false
+    versionRange = "[0,)"
+    ordering = "AFTER"
+    side = "BOTH"
+
+[[dependencies.jaams_weaponry_ex]]
+    modId = "jaams_weaponry_ma"
+    mandatory = false
+    versionRange = "[0,)"
+    ordering = "AFTER"
     side = "BOTH"
 
     [modproperties."jaams_weaponry_ex"]

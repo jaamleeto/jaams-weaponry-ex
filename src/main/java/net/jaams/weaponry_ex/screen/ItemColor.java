@@ -37,7 +37,7 @@ public final class ItemColor {
         Minecraft minecraft = Minecraft.getInstance();
         TextureAtlasSprite sprite = minecraft.getItemRenderer().getModel(stack, null, null, 0).getParticleIcon();
         ResourceLocation name = sprite.contents().name();
-        ResourceLocation file = new ResourceLocation(name.getNamespace(), "textures/" + name.getPath() + ".png");
+        ResourceLocation file = ResourceLocation.fromNamespaceAndPath(name.getNamespace(), "textures/" + name.getPath() + ".png");
         Optional<Resource> resource = minecraft.getResourceManager().getResource(file);
         if (resource.isEmpty()) {
             return null;
@@ -95,7 +95,7 @@ public final class ItemColor {
         Minecraft minecraft = Minecraft.getInstance();
         TextureAtlasSprite sprite = minecraft.getItemRenderer().getModel(stack, null, null, 0).getParticleIcon();
         ResourceLocation name = sprite.contents().name();
-        ResourceLocation file = new ResourceLocation(name.getNamespace(), "textures/" + name.getPath() + ".png");
+        ResourceLocation file = ResourceLocation.fromNamespaceAndPath(name.getNamespace(), "textures/" + name.getPath() + ".png");
         Optional<Resource> resource = minecraft.getResourceManager().getResource(file);
         if (resource.isEmpty()) {
             return null;

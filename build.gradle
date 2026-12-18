@@ -49,6 +49,9 @@ minecraft {
 
 mixin {
     add sourceSets.main, "${archivesBaseName}.refmap.json"
+    // Forge 1.20.1 only applies a mixin config named in the jar's manifest (MixinConfigs) or given to the run: this
+    // writes both. Without it none of this mod's mixins run (the base mod's tiers are then left as they are).
+    config 'mixins.jaams_weaponry_ex.json'
 }
 
 repositories {
@@ -84,6 +87,10 @@ dependencies {
 
 jar {
     archiveFileName = "${archivesBaseName}-${project.version}-forge-${mcVersion}.jar"
+    // Also written here, so the jar names its mixins however it is built.
+    manifest {
+        attributes('MixinConfigs': 'mixins.jaams_weaponry_ex.json')
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

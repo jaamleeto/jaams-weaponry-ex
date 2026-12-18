@@ -5,6 +5,9 @@
     "base_namespace": "jaams_weaponry_ma",
     "base_prefix": "vintage",
     "enabled": true,
+    "base_requires": [
+        "gnumus"
+    ],
     "conditions": {
         "mods": [
             {
@@ -27,7 +30,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "gnumus:vintage_alloy_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "katana": {
@@ -75,6 +84,7 @@
             "greathammer",
             "scattergun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_gold_ingot"
     }
 }

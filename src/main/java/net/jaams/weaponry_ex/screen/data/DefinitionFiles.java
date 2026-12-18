@@ -116,7 +116,7 @@ public final class DefinitionFiles {
                 continue;
             }
             String id = idOf(report);
-            if (id.isEmpty()) {
+            if (id.isEmpty() || forMissingMod(report)) {
                 continue;
             }
             startup.putIfAbsent(id, report.rawJson());
@@ -251,10 +251,24 @@ public final class DefinitionFiles {
     }
 
     public static boolean validId(String id) {
-        return id != null && id.matches("[a-z0-9_.-]+");
+        return id != null && id.matches("[a-z0-9_.-]+") && !RESERVED_IDS.contains(id);
     }
 
+    /** Ids this mod's own files already use ("base_katana", "presets/..."): a definition named so would replace them. */
+    public static final java.util.Set<String> RESERVED_IDS = TierDefinition.RESERVED_IDS;
+
     // --------------------------------------------------------------------------------------------
+
+    /** A tier of an addon of Jaam's Weaponry that is not installed: nothing to edit. */
+    private static boolean forMissingMod(TierReport report) {
+        JsonObject json = parse(report.rawJson());
+        if (json == null || !json.has("base_mod") || !json.get("base_mod").isJsonPrimitive()
+                || !json.get("base_mod").getAsBoolean()) {
+            return false;
+        }
+        String namespace = string(json, "base_namespace").trim();
+        return !namespace.isEmpty() && !net.minecraftforge.fml.ModList.get().isLoaded(namespace);
+    }
 
     @Nullable
     private static Kind kindOf(String source) {

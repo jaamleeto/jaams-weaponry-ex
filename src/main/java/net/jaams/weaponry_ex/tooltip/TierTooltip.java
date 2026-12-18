@@ -7,7 +7,6 @@ import net.jaams.weaponry_ex.data.TierHitEffects;
 import net.jaams.weaponry_ex.registry.TieredItems;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -40,13 +39,9 @@ public final class TierTooltip {
             return;
         }
         List<Component> lines = new ArrayList<>();
-        if (tier.tooltip != null && tier.tooltip.appliesTo(TierHitEffects.weaponOf(stack), stack)) {
-            for (String line : tier.tooltip.lines) {
-                if (line == null || line.isBlank()) {
-                    continue;
-                }
-                lines.add(render(line, tier));
-            }
+        String weapon = TierHitEffects.weaponOf(stack);
+        if (tier.tooltip != null && tier.tooltip.appliesTo(weapon, stack)) {
+            lines.addAll(lines(tier, weapon, activeLanguage()));
         }
         if (!lines.isEmpty() && hasDescribableEffects(tier, stack)) {
             lines.add(Component.empty());
@@ -202,18 +197,48 @@ public final class TierTooltip {
                 .replace("%material%", tier.materialWord());
     }
 
+    /** The tooltip lines a weapon shows in a language, drawn (the editors show them the same way). */
+    public static List<Component> lines(TierDefinition tier, @javax.annotation.Nullable String weapon,
+            @javax.annotation.Nullable String language) {
+        List<Component> out = new ArrayList<>();
+        if (tier.tooltip == null) {
+            return out;
+        }
+        for (String line : tier.tooltip.linesFor(weapon, language)) {
+            if (line != null && !line.isBlank()) {
+                out.add(render(line, tier));
+            }
+        }
+        return out;
+    }
+
+    /** The colour the lines start in: the tooltip's own, else the tier's. */
+    private static int lineColor(TierDefinition tier) {
+        String own = tier.tooltip == null ? null : tier.tooltip.color;
+        if (own != null && !own.isBlank()) {
+            try {
+                String hex = own.trim().startsWith("#") ? own.trim().substring(1) : own.trim();
+                return 0xFF000000 | (int) Long.parseLong(hex, 16);
+            } catch (NumberFormatException ignored) {
+                // Checked by the validator: the tier's colour then.
+            }
+        }
+        return tier.getColor();
+    }
+
     public static MutableComponent render(String line, TierDefinition tier) {
+        int color = lineColor(tier);
         if (isTranslationKey(line)) {
             String key = line.trim();
             String fromTier = translated(tier, key);
             if (fromTier != null) {
-                return styled(fill(fromTier, tier), tier.getColor());
+                return styled(fill(fromTier, tier), color);
             }
             List<Component> arguments = arguments(tier);
             return Component.translatable(key, arguments.get(0), arguments.get(1), arguments.get(2))
-                    .setStyle(Style.EMPTY.withColor(tier.getColor() & 0xFFFFFF));
+                    .setStyle(Style.EMPTY.withColor(color & 0xFFFFFF));
         }
-        return styled(fill(line, tier), tier.getColor());
+        return styled(fill(line, tier), color);
     }
 
     public static String translated(TierDefinition tier, String key) {
@@ -232,11 +257,13 @@ public final class TierTooltip {
         return value;
     }
 
+    /** The language the game shows (only a client has one; the class that reads it is never loaded on a server). */
+    @javax.annotation.Nullable
     private static String activeLanguage() {
         if (FMLEnvironment.dist != Dist.CLIENT) {
             return null;
         }
-        return Minecraft.getInstance().options.languageCode;
+        return net.jaams.weaponry_ex.client.ClientLanguage.code();
     }
 
     public static MutableComponent styled(String line, int argb) {

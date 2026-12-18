@@ -26,16 +26,26 @@ public class TieredItemColors {
     public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
         for (TierEntry tier : TieredItems.entries()) {
             TierDefinition def = tier.definition();
+            if (!net.jaams.weaponry_ex.registry.BaseTiers.usable(def)) {
+                continue;
+            }
             // Each weapon its own look: the colour of its material (layer 0) and of its handle (layer 1).
             for (int i = 0; i < tier.weapons().size() && i < tier.specs().size(); i++) {
                 net.jaams.weaponry_ex.data.WeaponSpec spec = tier.specs().get(i);
-                if (def.base_mod && def.properties.original_look && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(
-                        def, spec.registryName())) {
-                    // A weapon of the base mod with its own textures: nothing to tint.
+                if (!tier.weapons().get(i).isPresent()) {
                     continue;
                 }
-                // Read on every call (the look is kept by the definition), so colours applied from the editors show.
+                boolean theirs = def.base_mod && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(def, spec.registryName());
+                // Read on every call (the look is kept by the definition), so colours applied from the editors show,
+                // and so does turning the original look of a base mod tier off or on.
                 event.getItemColors().register((stack, tintIndex) -> {
+                    if (theirs && def.properties.original_look) {
+                        // A weapon of the base mod with its own textures, coloured as that mod colours it: only a
+                        // dyeable tier's (Shinerite's) first layer takes the dye, the rest is drawn as it is.
+                        // Undyed it is drawn exactly as that mod draws it (no tint at all).
+                        return tintIndex == 0 && def.properties.dyeable && stack.getItem() instanceof IDyeableItem dyeable
+                                && dyeable.hasColor(stack) ? dyeable.getColor(stack) : 0xFFFFFFFF;
+                    }
                     TextureSection.Look look = def.look(spec);
                     boolean dyed = def.dyeable(spec) && stack.getItem() instanceof IDyeableItem dyeable
                             && dyeable.hasColor(stack);
@@ -49,7 +59,8 @@ public class TieredItemColors {
                     };
                 }, tier.weapons().get(i).get());
             }
-            if (tier.heavyIngot() != null && tier.doubleIngot() != null) {
+            if (tier.heavyIngot() != null && tier.doubleIngot() != null && tier.heavyIngot().isPresent()
+                    && tier.doubleIngot().isPresent()) {
                 event.getItemColors().register((stack, tintIndex) -> tintIndex > 0
                         || def.textures != null && def.textures.material(true) != null ? 0xFFFFFFFF
                         : tint(stack, def.getColor()), tier.heavyIngot().get());

@@ -109,9 +109,21 @@ public final class Vanilla {
         double period = Math.max(overflow * 0.5D, 3.0D);
         double phase = Math.sin(Math.PI / 2.0D * Math.cos(Math.PI * 2.0D * seconds / period)) / 2.0D + 0.5D;
         int offset = (int) Math.round(phase * overflow);
-        graphics.enableScissor(x, y - 1, x + width, y + font.lineHeight + 1);
+        scissor(graphics, x, y - 1, x + width, y + font.lineHeight + 1);
         graphics.drawString(font, line, x - offset, y, color, shadow);
         graphics.disableScissor();
+    }
+
+    /**
+     * A scissor over a box given where things are drawn now: the scissor itself is in screen coordinates, so a box in a
+     * moved (scrolled) drawing is moved the same way first. Without it, text sliding in a scrolled view vanished.
+     */
+    public static void scissor(GuiGraphics graphics, int left, int top, int right, int bottom) {
+        org.joml.Matrix4f pose = graphics.pose().last().pose();
+        org.joml.Vector3f a = pose.transformPosition(new org.joml.Vector3f(left, top, 0.0F));
+        org.joml.Vector3f b = pose.transformPosition(new org.joml.Vector3f(right, bottom, 0.0F));
+        graphics.enableScissor((int) Math.floor(Math.min(a.x(), b.x())), (int) Math.floor(Math.min(a.y(), b.y())),
+                (int) Math.ceil(Math.max(a.x(), b.x())), (int) Math.ceil(Math.max(a.y(), b.y())));
     }
 
     /**
@@ -146,7 +158,7 @@ public final class Vanilla {
     }
 
     /** The plate behind headings and status lines: a texture, so a resource pack can repaint it (32 x 16, 2 px edges). */
-    public static final net.minecraft.resources.ResourceLocation LABEL = new net.minecraft.resources.ResourceLocation(
+    public static final net.minecraft.resources.ResourceLocation LABEL = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
             "jaams_weaponry_ex", "textures/gui/label.png");
 
     /** A plate of {@link #LABEL} stretched over the box, its 2 pixel edges kept as they are. */

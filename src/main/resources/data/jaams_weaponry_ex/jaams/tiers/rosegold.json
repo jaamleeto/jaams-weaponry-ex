@@ -3,6 +3,17 @@
     "display_name": "Rosegold",
     "base_mod": true,
     "enabled": true,
+    "base_requires": [
+        "cavesanddepths"
+    ],
+    "conditions": {
+        "mods": [
+            {
+                "modid": "cavesanddepths",
+                "required": true
+            }
+        ]
+    },
     "properties": {
         "color": "#E8A0A0",
         "original_look": true,
@@ -17,7 +28,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "#jaams_weaponry:ingredient/rosegold_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "pistol": {
@@ -54,6 +71,7 @@
             "greathammer",
             "pistol"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_gold_ingot"
     }
 }

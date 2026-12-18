@@ -3,6 +3,17 @@
     "display_name": "Enderium",
     "base_mod": true,
     "enabled": true,
+    "base_requires": [
+        "majruszsdifficulty"
+    ],
+    "conditions": {
+        "mods": [
+            {
+                "modid": "majruszsdifficulty",
+                "required": true
+            }
+        ]
+    },
     "properties": {
         "color": "#2F9F98",
         "original_look": true,
@@ -17,7 +28,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "#jaams_weaponry:ingredient/enderium_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "claw": {
@@ -74,6 +91,7 @@
             "greathammer",
             "shotgun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_netherite_ingot"
     }
 }

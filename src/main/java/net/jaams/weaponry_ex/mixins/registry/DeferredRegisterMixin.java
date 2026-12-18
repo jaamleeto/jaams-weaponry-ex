@@ -35,10 +35,27 @@ public abstract class DeferredRegisterMixin<T> {
     private ResourceKey<? extends Registry<T>> registryKey;
 
     @Inject(method = "register(Ljava/lang/String;Ljava/util/function/Supplier;)Lnet/minecraftforge/registries/RegistryObject;",
-            at = @At("HEAD"), cancellable = true)
+            at = @At("HEAD"), cancellable = true, require = 1)
     private void jaams_weaponry_ex$takeOver(String name, Supplier<?> supplier, CallbackInfoReturnable<RegistryObject<?>> cir) {
-        if (BaseTiers.handles(modid) && Registries.ITEM.equals(registryKey) && BaseTiers.take(modid, name)) {
-            cir.setReturnValue(RegistryObject.create(new ResourceLocation(modid, name), registryKey.location(), modid));
+        if (BaseTiers.handles(modid) && Registries.ITEM.equals(registryKey) && BaseTiers.take(this, modid, name)) {
+            cir.setReturnValue(RegistryObject.create(ResourceLocation.fromNamespaceAndPath(modid, name), registryKey.location(), modid));
+        }
+    }
+
+    /**
+     * The register put on the mod's bus: only then are its items made. Jaam's Weaponry fills some registers only when
+     * another mod is there (Rosegold with Caves and Depths...): their weapons count as that mod's only once it does.
+     */
+    @Inject(method = "register(Lnet/minecraftforge/eventbus/api/IEventBus;)V", at = @At("HEAD"), cancellable = true, require = 1)
+    private void jaams_weaponry_ex$attached(net.minecraftforge.eventbus.api.IEventBus bus,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if (BaseTiers.handles(modid) && Registries.ITEM.equals(registryKey)) {
+            if (BaseTiers.alreadyAttached(this)) {
+                // Put on its bus already (this mod registers that tier without the mod it waits for): once is enough.
+                ci.cancel();
+                return;
+            }
+            BaseTiers.attached(this);
         }
     }
 }

@@ -4,6 +4,9 @@
     "base_mod": true,
     "base_namespace": "jaams_weaponry_cc",
     "enabled": true,
+    "base_requires": [
+        "caverns_and_chasms"
+    ],
     "conditions": {
         "mods": [
             {
@@ -26,7 +29,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "caverns_and_chasms:silver_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "machete": {
@@ -120,6 +129,7 @@
             "greathammer",
             "scattergun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_gold_ingot"
     }
 }

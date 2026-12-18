@@ -85,23 +85,26 @@ public final class TierEditorScreen extends DefinitionEditorScreen {
         int y = cells.isEmpty() ? area.y() + 12 : cells.get(cells.size() - 1).bottom() + 8;
 
         // The two materials: their item names, as the tier will register them.
-        if (def != null) {
+        if (def != null && def.hasMaterials()) {
             label(graphics, Component.translatable("screen.jaams_weaponry_ex.preview.materials").withStyle(ChatFormatting.GOLD),
                     area.x(), y, area.w());
             y += 12;
             TierSection.MaterialType type = def.getMaterialType();
             String[] names = { def.naturalHeavyName(), def.naturalDoubleName() };
             TierSection.Density[] densities = { TierSection.Density.HEAVY, TierSection.Density.LIGHT };
-            int half = area.w() / 2;
+            // Side by side when both names have room, else one under the other: a name never runs over the other.
+            boolean stacked = area.w() < 2 * 110;
+            int half = stacked ? area.w() : area.w() / 2;
             for (int i = 0; i < 2; i++) {
-                int x = area.x() + i * half;
-                Vanilla.entityBox(graphics, x, y, x + 18, y + 18);
-                graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF8B8B8B);
+                int x = area.x() + (stacked ? 0 : i * half);
+                int sy = y + (stacked ? i * 22 : 0);
+                Vanilla.entityBox(graphics, x, sy, x + 18, sy + 18);
+                graphics.fill(x + 1, sy + 1, x + 17, sy + 17, 0xFF8B8B8B);
                 WeaponIcon.material(graphics, type.baseModelName(densities[i]), color(),
-                        def.textures == null ? null : def.textures.material(i == 0), x + 1, y + 1, 1);
-                Vanilla.scrolling(graphics, font, names[i], x + 22, y + 5, half - 26, 0xC0C0C0, false);
+                        def.textures == null ? null : def.textures.material(i == 0), x + 1, sy + 1, 1);
+                Vanilla.scrolling(graphics, font, names[i], x + 22, sy + 5, half - 28, 0xC0C0C0, false);
             }
-            y += 26;
+            y += stacked ? 48 : 26;
         }
 
         // The weapon under the mouse (or the last clicked, or the first made) big, with its numbers.

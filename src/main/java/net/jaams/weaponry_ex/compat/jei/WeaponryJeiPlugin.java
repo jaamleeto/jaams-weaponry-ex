@@ -20,7 +20,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 @JeiPlugin
 public class WeaponryJeiPlugin implements IModPlugin {
 
-    private static final ResourceLocation ID = new ResourceLocation(JaamsWeaponryExMod.MODID, "jei");
+    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "jei");
 
     @Override
     public ResourceLocation getPluginUid() {

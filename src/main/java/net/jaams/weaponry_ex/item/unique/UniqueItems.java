@@ -41,6 +41,7 @@ public final class UniqueItems {
             case "royal_crossbow" -> new TieredRoyalCrossbowItem(tier, spec, repair);
             case "great_crossbow" -> new TieredGreatCrossbowItem(tier, spec, repair);
             case "stake_crossbow" -> new TieredStakeCrossbowItem(tier, spec, repair);
+            case "broom" -> new TieredBroomItem(tier, spec, repair);
             default -> null;
         };
     }

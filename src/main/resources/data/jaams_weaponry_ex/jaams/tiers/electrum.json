@@ -3,6 +3,17 @@
     "display_name": "Electrum",
     "base_mod": true,
     "enabled": true,
+    "base_requires": [
+        "oreganized"
+    ],
+    "conditions": {
+        "mods": [
+            {
+                "modid": "oreganized",
+                "required": true
+            }
+        ]
+    },
     "properties": {
         "color": "#E8D36B",
         "original_look": true,
@@ -17,7 +28,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "#jaams_weaponry:ingredient/electrum_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "twinblade": {
@@ -58,6 +75,7 @@
             "greathammer",
             "shotgun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_shinerite_ingot"
     }
 }

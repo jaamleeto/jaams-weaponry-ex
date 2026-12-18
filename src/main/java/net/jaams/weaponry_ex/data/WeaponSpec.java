@@ -44,7 +44,7 @@ public record WeaponSpec(
     private static final Set<String> ITEM_ONLY = Set.of("gauntlet");
 
     /** The weapons made from the base mod's own items (a class of their own each, see UniqueItems). */
-    public static final Set<String> UNIQUE = Set.of("rustic_whip", "nunchaku", "bokken", "tessen", "royal_sword", "royal_spear", "royal_rapier", "royal_axe", "giant_shuriken", "pronged_kunai", "hunters_boomerang", "war_pick", "flint_hammer", "flint_mallet", "sharp_stone_blade", "short_bow", "flat_bow", "compound_bow", "hunters_bow", "royal_bow", "hunters_crossbow", "royal_crossbow", "great_crossbow", "stake_crossbow");
+    public static final Set<String> UNIQUE = Set.of("rustic_whip", "nunchaku", "bokken", "tessen", "royal_sword", "royal_spear", "royal_rapier", "royal_axe", "giant_shuriken", "pronged_kunai", "hunters_boomerang", "war_pick", "flint_hammer", "flint_mallet", "sharp_stone_blade", "short_bow", "flat_bow", "compound_bow", "hunters_bow", "royal_bow", "hunters_crossbow", "royal_crossbow", "great_crossbow", "stake_crossbow", "broom");
 
     public boolean itemOnly() {
         return ITEM_ONLY.contains(name) || UNIQUE.contains(name);
@@ -112,7 +112,10 @@ public record WeaponSpec(
             new WeaponSpec("hunters_crossbow", Kind.CROSSBOW, "crossbows", 0.0F, 0, 0.0F, 0, -13),
             new WeaponSpec("royal_crossbow", Kind.CROSSBOW, "crossbows", 0.0F, 0, 0.0F, 0, -13),
             new WeaponSpec("great_crossbow", Kind.CROSSBOW, "crossbows", 0.0F, 0, 0.0F, 0, -13),
-            new WeaponSpec("stake_crossbow", Kind.CROSSBOW, "crossbows", 0.0F, 0, 0.0F, 0, -13)
+            new WeaponSpec("stake_crossbow", Kind.CROSSBOW, "crossbows", 0.0F, 0, 0.0F, 0, -13),
+            // The broom: Jaam's Weaponry's BroomItem (a SwordItem of damage bonus -3, modifier 3, speed -2.2,
+            // enchantability 2); thrown, sweeping and its traits come from the brooms tag.
+            new WeaponSpec("broom", Kind.SWORD, "brooms", -3.0F, 3.0F, -2.2F, 0, -12)
     );
 
     public static final List<String> TAB_ORDER = List.of(
@@ -120,7 +123,7 @@ public record WeaponSpec(
             "hammer", "battle_axe", "sickle", "longsword", "zweihander", "greatsword",
             "broadsword", "buster_sword", "katana", "butterfly_sword", "hook_sword",
             "scythe", "greathammer", "spear", "twinblade", "saw_cleaver", "pistol",
-            "scattergun", "shotgun", "shotgun_bladed", "slingshot", "rustic_whip", "nunchaku", "bokken", "tessen", "royal_sword", "royal_spear", "royal_rapier", "royal_axe", "giant_shuriken", "pronged_kunai", "hunters_boomerang", "war_pick", "flint_hammer", "flint_mallet", "sharp_stone_blade", "short_bow", "flat_bow", "compound_bow", "hunters_bow", "royal_bow", "hunters_crossbow", "royal_crossbow", "great_crossbow", "stake_crossbow");
+            "scattergun", "shotgun", "shotgun_bladed", "slingshot", "rustic_whip", "nunchaku", "bokken", "tessen", "royal_sword", "royal_spear", "royal_rapier", "royal_axe", "giant_shuriken", "pronged_kunai", "hunters_boomerang", "war_pick", "flint_hammer", "flint_mallet", "sharp_stone_blade", "short_bow", "flat_bow", "compound_bow", "hunters_bow", "royal_bow", "hunters_crossbow", "royal_crossbow", "great_crossbow", "stake_crossbow", "broom");
 
     public static final List<String> RANGED_WEAPONS = List.of(
             "pistol", "scattergun", "shotgun", "shotgun_bladed", "slingshot");

@@ -104,22 +104,7 @@ public final class WeaponEditorScreen extends DefinitionEditorScreen {
     @Override
     protected boolean hasHandle() {
         WeaponSpec spec = weapon();
-        if (spec == null) {
-            return true;
-        }
-        net.jaams.weaponry_ex.screen.WeaponIcon.Pixels pixels = net.jaams.weaponry_ex.screen.WeaponIcon.pixels(spec.name(), false);
-        if (pixels == null) {
-            return true;
-        }
-        if (pixels.handle() == null) {
-            return false;
-        }
-        for (int pixel : pixels.handle()) {
-            if ((pixel >>> 24) != 0) {
-                return true;
-            }
-        }
-        return false;
+        return spec == null || weaponHasHandle(spec);
     }
 
     /** A single weapon: its look is the file's, set under "*" (it stays when the weapon type changes). */

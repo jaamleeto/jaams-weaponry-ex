@@ -67,6 +67,12 @@ public abstract class ItemInHandRendererMixin {
         if (!isGenerated(item)) {
             return;
         }
+        ResourceLocation key = ForgeRegistries.ITEMS.getKey(item);
+        if (key != null && net.jaams.weaponry_ex.registry.BaseTiers.handles(key.getNamespace())
+                && net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(key)) {
+            // A weapon the base mod (or an addon) had: it is posed by that mod, as before.
+            return;
+        }
         String weapon = weaponOf(itemStack);
         if (weapon == null || BASE_HANDLED.contains(weapon)) {
             return;

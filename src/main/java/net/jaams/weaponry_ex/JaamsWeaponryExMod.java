@@ -35,13 +35,16 @@ public class JaamsWeaponryExMod {
         SmithingTables.collect(TierLoader.getTiers());
         ModRecipeSerializers.register(context.getModEventBus());
         TieredItems.register(context.getModEventBus());
+        // Every mod this one comes after is built now: a tier of Jaam's Weaponry its definition keeps on, but that
+        // the mod left out (it waits for a mod that is not installed), is registered here.
+        net.jaams.weaponry_ex.registry.BaseTiers.registerWithoutTheirConditions(context.getModEventBus());
         TierHitEvents.register();
         // "/jaams weaponry ex ..." and the check of the tiers when a player joins a server.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(net.jaams.weaponry_ex.command.WeaponryCommands.class);
         net.jaams.weaponry_ex.network.TierSync.register();
         if (FMLEnvironment.dist == Dist.CLIENT) {
             // Mods > Jaam's Weaponry: Extended > Config: the definitions, the Tier Editor and the Weapon Editor.
-            WeaponryConfigScreen.register();
+            WeaponryConfigScreen.register(context);
         }
     }
 }

@@ -61,6 +61,94 @@ public final class WeaponIcon {
                 look.handle(), look.wholeIcon(), look.greyHandle(), x, y, scale);
     }
 
+    /**
+     * A weapon of a base mod (or addon) tier that keeps its original textures, drawn as that mod has it: its item when
+     * the game has it, else (the tier needs a mod that is not there, or it is not registered yet) the mod's own texture
+     * file. False when it is not such a weapon or that mod has no texture for it (then this mod's look is drawn).
+     */
+    public static boolean original(GuiGraphics graphics, @Nullable net.jaams.weaponry_ex.data.TierDefinition def,
+            @Nullable net.jaams.weaponry_ex.data.WeaponSpec spec, int x, int y, int scale) {
+        ResourceLocation id = originalId(def, spec);
+        if (id == null) {
+            return false;
+        }
+        if (net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(id)
+                && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id)) {
+            drawStack(graphics, new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id)),
+                    x, y, Math.max(1, scale));
+            return true;
+        }
+        ResourceLocation file = originalTexture(id, "");
+        if (file == null) {
+            return false;
+        }
+        blitSized(graphics, file, 0xFFFFFFFF, x, y, 16 * Math.max(1, scale));
+        return true;
+    }
+
+    /**
+     * The id the original mod gives a weapon of a tier that keeps its original textures, or null when the weapon is
+     * drawn with this mod's look (not such a tier, or a weapon that mod does not have).
+     */
+    @Nullable
+    public static ResourceLocation originalId(@Nullable net.jaams.weaponry_ex.data.TierDefinition def,
+            @Nullable net.jaams.weaponry_ex.data.WeaponSpec spec) {
+        if (def == null || spec == null || !def.base_mod || !def.properties.original_look) {
+            return null;
+        }
+        ResourceLocation id = def.baseId(spec.registryName());
+        boolean theirs = net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(id)
+                // Not made here (its mod is missing): the weapons the tier lists are still that mod's.
+                || !net.jaams.weaponry_ex.registry.BaseTiers.anyRegistered(def) && def.weapons().contains(spec);
+        return theirs ? id : null;
+    }
+
+    /** The original mod's texture of an item ("" or "_handheld"), when it has one. */
+    @Nullable
+    private static ResourceLocation originalTexture(ResourceLocation id, String suffix) {
+        ResourceLocation file = ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "textures/item/" + id.getPath() + suffix + ".png");
+        String key = file.toString();
+        Boolean known = TEXTURE_THERE.get(key);
+        if (known == null) {
+            known = Minecraft.getInstance().getResourceManager().getResource(file).isPresent();
+            TEXTURE_THERE.put(key, known);
+        }
+        return known ? file : null;
+    }
+
+    private static final Map<String, Boolean> TEXTURE_THERE = new HashMap<>();
+
+    /**
+     * The original weapon as it is held: the mod's own 32 x 32 in-hand texture when it has one, else its icon; false
+     * when it is not such a weapon.
+     */
+    public static boolean originalHandheld(GuiGraphics graphics, @Nullable net.jaams.weaponry_ex.data.TierDefinition def,
+            @Nullable net.jaams.weaponry_ex.data.WeaponSpec spec, int x, int y, int size) {
+        ResourceLocation id = originalId(def, spec);
+        if (id == null) {
+            return false;
+        }
+        ResourceLocation held = originalTexture(id, "_handheld");
+        if (held != null) {
+            blitSized(graphics, held, 0xFFFFFFFF, x, y, size);
+            return true;
+        }
+        return original(graphics, def, spec, x, y, Math.max(1, size / 16));
+    }
+
+    /** An item stack, {@code scale} times 16 pixels across. */
+    public static void drawStack(GuiGraphics graphics, net.minecraft.world.item.ItemStack stack, int x, int y, int scale) {
+        if (scale <= 1) {
+            graphics.renderFakeItem(stack, x, y);
+            return;
+        }
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y, 0);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.renderFakeItem(stack, 0, 0);
+        graphics.pose().popPose();
+    }
+
     /** Whether the weapon has a big model in the hand (its 32 x 32 textures). */
     public static boolean hasHandheld(String weapon) {
         return !LAYERS.computeIfAbsent("base_" + weapon + "_handheld", WeaponIcon::readLayers).isEmpty();
@@ -104,6 +192,8 @@ public final class WeaponIcon {
     /** Drops what was read and made, after a resource reload. */
     public static void clear() {
         LAYERS.clear();
+        PIXELS.clear();
+        TEXTURE_THERE.clear();
         MADE.values().forEach(id -> Minecraft.getInstance().getTextureManager().release(id));
         MADE.clear();
         MADE_STAMP.clear();
@@ -127,13 +217,16 @@ public final class WeaponIcon {
             return;
         }
         ResourceLocation second = handle != null ? texture(handle) : layers.size() > 1 ? layers.get(1) : null;
-        if (second == null) {
-            return;
+        if (second != null) {
+            if (greyHandle && handle == null) {
+                second = grey(second);
+            }
+            blitSized(graphics, second, handleColor != null ? handleColor : 0xFFFFFFFF, x, y, size);
         }
-        if (greyHandle && handle == null) {
-            second = grey(second);
+        // A third layer (a chain, a string, an arrow): never tinted.
+        if (layers.size() > 2) {
+            blitSized(graphics, layers.get(2), 0xFFFFFFFF, x, y, size);
         }
-        blitSized(graphics, second, handleColor != null ? handleColor : 0xFFFFFFFF, x, y, size);
     }
 
     private static void blit(GuiGraphics graphics, @Nullable ResourceLocation texture, int argb, int x, int y, int scale) {
@@ -168,7 +261,7 @@ public final class WeaponIcon {
             }
         }
         ResourceLocation location = ResourceLocation.tryParse(id);
-        return location == null ? null : new ResourceLocation(location.getNamespace(), "textures/" + location.getPath() + ".png");
+        return location == null ? null : ResourceLocation.fromNamespaceAndPath(location.getNamespace(), "textures/" + location.getPath() + ".png");
     }
 
     /** A PNG of the textures folder as a texture of its own, made again when the file changes. */
@@ -232,7 +325,7 @@ public final class WeaponIcon {
     }
 
     /** The pixels of a weapon's two default layers (material, handle), ARGB, for the mask editor and the previews. */
-    public record Pixels(int width, int height, int[] material, @Nullable int[] handle) {
+    public record Pixels(int width, int height, int[] material, @Nullable int[] handle, @Nullable int[] decoration) {
     }
 
     /** The default layers of a weapon's inventory icon, or of its in-hand texture; null when they cannot be read. */
@@ -241,8 +334,16 @@ public final class WeaponIcon {
         return pixelsOf("base_" + weapon + (handheld ? "_handheld" : ""));
     }
 
+    /** The pixels read, by model (read once: the editors ask for them while laying out). */
+    private static final Map<String, Optional<Pixels>> PIXELS = new HashMap<>();
+
     @Nullable
     private static Pixels pixelsOf(String model) {
+        return PIXELS.computeIfAbsent(model, name -> Optional.ofNullable(readPixels(name))).orElse(null);
+    }
+
+    @Nullable
+    private static Pixels readPixels(String model) {
         List<ResourceLocation> layers = LAYERS.computeIfAbsent(model, WeaponIcon::readLayers);
         if (layers.isEmpty()) {
             return null;
@@ -265,7 +366,17 @@ public final class WeaponIcon {
                 handle.close();
             }
         }
-        return new Pixels(w, h, first, second);
+        int[] third = null;
+        if (layers.size() > 2) {
+            NativeImage decoration = read(layers.get(2));
+            if (decoration != null) {
+                if (decoration.getWidth() == w && decoration.getHeight() == h) {
+                    third = argb(decoration);
+                }
+                decoration.close();
+            }
+        }
+        return new Pixels(w, h, first, second, third);
     }
 
     @Nullable
@@ -327,7 +438,8 @@ public final class WeaponIcon {
                 return false;
             }
             net.jaams.weaponry_ex.pack.TextureRecipe.Layers layers = net.jaams.weaponry_ex.pack.TextureRecipe.make(
-                    pixels.material(), pixels.handle(), pixels.width(), pixels.height(), mask, palette, handlePalette, grey);
+                    pixels.material(), pixels.handle(), pixels.decoration(), pixels.width(), pixels.height(), mask, palette,
+                    handlePalette, grey);
             texture(key + "/0", layers.material(), pixels.width(), pixels.height());
             texture(key + "/1", layers.handle(), pixels.width(), pixels.height());
             texture(key + "/2", layers.decoration() != null ? layers.decoration()
@@ -351,7 +463,7 @@ public final class WeaponIcon {
         }
         String path = "preview/" + key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9/._-]", "_") + "_"
                 + Math.abs(stamp % 100000);
-        ResourceLocation id = new ResourceLocation(JaamsWeaponryExMod.MODID, path);
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, path);
         Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
         MADE.put(key, id);
         MADE_STAMP.put(key, stamp);
@@ -361,7 +473,7 @@ public final class WeaponIcon {
     /** The textures of the model's layers: its "_gui" model when it has one (the inventory icon), else the model. */
     private static List<ResourceLocation> readLayers(String model) {
         for (String name : List.of(model + "_gui", model)) {
-            ResourceLocation file = new ResourceLocation(JaamsWeaponryExMod.MODID, "models/item/" + name + ".json");
+            ResourceLocation file = ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "models/item/" + name + ".json");
             Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(file);
             if (resource.isEmpty()) {
                 continue;
@@ -372,7 +484,7 @@ public final class WeaponIcon {
                 for (int i = 0; textures != null && textures.has("layer" + i); i++) {
                     ResourceLocation texture = ResourceLocation.tryParse(textures.get("layer" + i).getAsString());
                     if (texture != null) {
-                        out.add(new ResourceLocation(texture.getNamespace(), "textures/" + texture.getPath() + ".png"));
+                        out.add(ResourceLocation.fromNamespaceAndPath(texture.getNamespace(), "textures/" + texture.getPath() + ".png"));
                     }
                 }
                 return out;

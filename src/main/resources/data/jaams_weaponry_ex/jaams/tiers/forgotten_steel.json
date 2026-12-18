@@ -4,6 +4,9 @@
     "base_mod": true,
     "base_namespace": "jaams_weaponry_ma",
     "enabled": true,
+    "base_requires": [
+        "warriorsofpastepoch"
+    ],
     "conditions": {
         "mods": [
             {
@@ -26,7 +29,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "warriorsofpastepoch:forgotten_steel_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "katana": {
@@ -74,6 +83,7 @@
             "greathammer",
             "shotgun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_diamond"
     }
 }

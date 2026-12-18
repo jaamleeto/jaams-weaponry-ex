@@ -23,7 +23,8 @@ public final class BaseTierTabs {
     private BaseTierTabs() {
     }
 
-    @SubscribeEvent
+    /** Last, after every other mod put its items in. */
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void onTabContents(BuildCreativeModeTabContentsEvent event) {
         List<ItemStack> hidden = new ArrayList<>();
         for (ResourceLocation id : BaseTiers.hiddenIds()) {
@@ -34,6 +35,24 @@ public final class BaseTierTabs {
         }
         for (ItemStack stack : hidden) {
             event.getEntries().remove(stack);
+        }
+        // Jaam's Weaponry's tab in the order the Tab Editor saved.
+        if (event.getTabKey().location().equals(TabLayout.TAB)) {
+            List<String> layout = TabLayout.order();
+            if (!layout.isEmpty()) {
+                List<java.util.Map.Entry<ItemStack, net.minecraft.world.item.CreativeModeTab.TabVisibility>> entries = new ArrayList<>();
+                for (java.util.Map.Entry<ItemStack, net.minecraft.world.item.CreativeModeTab.TabVisibility> entry : event.getEntries()) {
+                    entries.add(java.util.Map.entry(entry.getKey(), entry.getValue()));
+                }
+                List<java.util.Map.Entry<ItemStack, net.minecraft.world.item.CreativeModeTab.TabVisibility>> ordered =
+                        TabLayout.apply(entries, entry -> TabLayout.key(entry.getKey()), layout);
+                for (var entry : entries) {
+                    event.getEntries().remove(entry.getKey());
+                }
+                for (var entry : ordered) {
+                    event.getEntries().put(entry.getKey(), entry.getValue());
+                }
+            }
         }
     }
 }

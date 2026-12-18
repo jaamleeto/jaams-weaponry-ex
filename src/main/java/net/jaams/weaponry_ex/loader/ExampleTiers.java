@@ -36,8 +36,22 @@ public final class ExampleTiers {
         }
     }
 
+    /**
+     * An example written by an older version with looks that no longer fit: a texture that was never shipped, empty
+     * textures, colours of its own for some weapons. Only the example files (with "example": true) are replaced.
+     */
+    private static boolean outdated(Path file) {
+        try {
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            return text.contains("\"example\": true") && (text.contains("custom:example_greatsword_blade")
+                    || text.contains("\"icon\": \"\"") || text.contains("\"#FFB060\"") || text.contains("\"#8A1E1E\""));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void write(Path file, String json, String what) throws Exception {
-        if (Files.exists(file)) {
+        if (Files.exists(file) && !outdated(file)) {
             return;
         }
         Files.writeString(file, json, StandardCharsets.UTF_8);
@@ -112,13 +126,7 @@ public final class ExampleTiers {
                     },
 
                     "textures": {
-                        "weapons": {
-                            "*": {
-                                "icon": "",
-                                "handheld": "",
-                                "tint_handle": true
-                            }
-                        }
+                        "weapons": {}
                     },
 
                     "tooltip": {
@@ -406,21 +414,7 @@ public final class ExampleTiers {
                     ],
 
                     "textures": {
-                        "weapons": {
-                            "*": {
-                                "handle_color": "#4A3326"
-                            },
-                            "katana": {
-                                "color": "#E0E0FF",
-                                "handle_color": "#8A1E1E"
-                            },
-                            "greatsword": {
-                                "material": "custom:example_greatsword_blade",
-                                "tint_material": false
-                            }
-                        },
-                        "heavy_material": "",
-                        "double_material": ""
+                        "weapons": {}
                     },
 
                     "tooltip": {

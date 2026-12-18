@@ -60,6 +60,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.annotation.Nullable;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -218,6 +220,11 @@ public final class TierValidator {
         if (!VALID_ID.matcher(id).matches()) {
             report.error("'id' '" + id + "' is not usable: it must match " + VALID_ID.pattern()
                     + " - the file is skipped");
+            return null;
+        }
+        if (TierDefinition.RESERVED_IDS.contains(id)) {
+            report.error("'id' '" + id + "' is used by this mod's own textures and models (\"" + id
+                    + "_katana\" is one of them) - the file is skipped");
             return null;
         }
         return id;
@@ -640,13 +647,18 @@ public final class TierValidator {
                         + code.toLowerCase(Locale.ROOT) + "' instead, so this entry is never used");
             }
         }
-        untranslatedBaseModLanguages(def, report);
+        if (!def.base_mod) {
+            // A tier of the original mod keeps that mod's own names (and its data) unless they are changed here.
+            untranslatedBaseModLanguages(def, report);
+        }
         materialType(def, report);
         tierWeapons(def, report);
         weaponChoice(def, report);
         rarity(def, report);
         nameOverrides(def, report);
-        missingBaseWeaponData(def, report);
+        if (!def.base_mod) {
+            missingBaseWeaponData(def, report);
+        }
         onHit(def, report);
         checkTags(def, report);
     }
@@ -824,6 +836,41 @@ public final class TierValidator {
         }
     }
 
+    /** Lines of a tooltip list: empty ones, too long ones, keys written wrong. */
+    private static void tooltipLines(String at, @Nullable List<String> lines, TierReport report) {
+        if (lines == null) {
+            return;
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line == null || line.isBlank()) {
+                report.info("'" + at + "' line " + (i + 1) + " is empty, so no line is drawn for it");
+            } else if (line.length() > MAX_TOOLTIP_LINE) {
+                report.warn("'" + at + "' line " + (i + 1) + " is " + line.length() + " characters "
+                        + "long; lines longer than " + MAX_TOOLTIP_LINE + " are cut off in game");
+            } else if (looksLikeKey(line) && !TierTooltip.isTranslationKey(line)) {
+                report.warn("'" + at + "' line " + (i + 1) + " looks like a translation key but '"
+                        + line.trim() + "' is not one; keys are written as 'namespace:path' in "
+                        + "lowercase, and anything else is drawn as plain text");
+            }
+        }
+    }
+
+    private static void tooltipTranslations(String at, @Nullable Map<String, List<String>> translations, TierReport report) {
+        if (translations == null) {
+            return;
+        }
+        for (Map.Entry<String, List<String>> entry : translations.entrySet()) {
+            String code = entry.getKey();
+            if (code == null || code.isBlank() || !code.equals(code.toLowerCase(Locale.ROOT))) {
+                report.warn("'" + at + "' key '" + code + "' is not a lowercase language code (like es_es), so those "
+                        + "lines are never used");
+                continue;
+            }
+            tooltipLines(at + "." + code, entry.getValue(), report);
+        }
+    }
+
     private static void checkTooltip(TierDefinition def, TierReport report) {
         if (def.tooltip == null) {
             return;
@@ -835,17 +882,25 @@ public final class TierValidator {
                     + "' and so is 'tooltip.exclude_items', so no weapon of this tier ever "
                     + "shows these tooltip lines");
         }
-        for (int i = 0; i < def.tooltip.lines.size(); i++) {
-            String line = def.tooltip.lines.get(i);
-            if (line == null || line.isBlank()) {
-                report.info("'tooltip' line " + (i + 1) + " is empty, so no line is drawn for it");
-            } else if (line.length() > MAX_TOOLTIP_LINE) {
-                report.warn("'tooltip' line " + (i + 1) + " is " + line.length() + " characters "
-                        + "long; lines longer than " + MAX_TOOLTIP_LINE + " are cut off in game");
-            } else if (looksLikeKey(line) && !TierTooltip.isTranslationKey(line)) {
-                report.warn("'tooltip' line " + (i + 1) + " looks like a translation key but '"
-                        + line.trim() + "' is not one; keys are written as 'namespace:path' in "
-                        + "lowercase, and anything else is drawn as plain text");
+        tooltipLines("tooltip.lines", def.tooltip.lines, report);
+        tooltipTranslations("tooltip.translations", def.tooltip.translations, report);
+        if (def.tooltip.color != null && !def.tooltip.color.isBlank()
+                && !def.tooltip.color.trim().matches("#?[0-9A-Fa-f]{6}")) {
+            report.warn("'tooltip.color' '" + def.tooltip.color + "' is not a colour like \"#FFAA00\", so the lines use "
+                    + "the tier's colour");
+        }
+        if (def.tooltip.weapons != null) {
+            for (Map.Entry<String, TooltipSection.WeaponLines> entry : def.tooltip.weapons.entrySet()) {
+                String at = "tooltip.weapons." + entry.getKey();
+                if (WeaponSpec.byName(entry.getKey()) == null) {
+                    report.warn("'" + at + "': '" + entry.getKey() + "' is not a weapon, so these lines are never shown");
+                    continue;
+                }
+                if (entry.getValue() == null) {
+                    continue;
+                }
+                tooltipLines(at + ".lines", entry.getValue().lines, report);
+                tooltipTranslations(at + ".translations", entry.getValue().translations, report);
             }
         }
     }
@@ -1135,11 +1190,11 @@ public final class TierValidator {
 
     public static void checkNameCollisions(TierDefinition def, Collection<TierDefinition> accepted,
             TierReport report) {
-        if (def == null || !def.enabled || def.standalone || accepted.isEmpty()) {
+        if (def == null || !def.enabled || def.standalone || accepted.isEmpty() || !def.hasMaterials()) {
             return;
         }
         for (TierDefinition other : accepted) {
-            if (other == def || !other.enabled) {
+            if (other == def || !other.enabled || !other.hasMaterials()) {
                 continue;
             }
 
@@ -1714,10 +1769,44 @@ public final class TierValidator {
         }
     }
 
+    /**
+     * A tier of Jaam's Weaponry registered by this mod without the mod its mod waits for ("base_requires"): its
+     * repair item or recipe material from a mod that is not installed leaves it unrepairable or uncraftable.
+     */
+    private static void checkRegisteredWithout(TierDefinition def, TierReport report) {
+        if (def.base_requires == null || def.base_requires.isEmpty() || !def.enabled
+                || (def.conditions != null && !def.conditions.matches()) || net.minecraftforge.fml.ModList.get() == null) {
+            return;
+        }
+        List<String> missing = new ArrayList<>();
+        for (String mod : def.base_requires) {
+            if (mod != null && !mod.isBlank() && !net.minecraftforge.fml.ModList.get().isLoaded(mod.trim())) {
+                missing.add(mod.trim());
+            }
+        }
+        if (missing.isEmpty()) {
+            return;
+        }
+        report.info("Jaam's Weaponry registers this tier only with " + String.join(", ", missing)
+                + "; this mod registers it without it, with that mod's recipes of it");
+        for (String[] field : new String[][] { { "properties.repair_item", def.properties.repair_item },
+                { "recipe.base_material", def.recipe == null ? null : def.recipe.base_material } }) {
+            String value = field[1] == null ? "" : field[1].trim();
+            ResourceLocation id = ResourceLocation.tryParse(value.startsWith("#") ? value.substring(1) : value);
+            if (id != null && !value.isEmpty() && !value.startsWith("#") && !"minecraft".equals(id.getNamespace())
+                    && !net.minecraftforge.fml.ModList.get().isLoaded(id.getNamespace())) {
+                report.warn("'" + field[0] + "' is from '" + id.getNamespace() + "', which is not installed: without it the "
+                        + "tier's weapons can not be " + (field[0].startsWith("properties") ? "repaired" : "made")
+                        + " with it; pick an item that exists");
+            }
+        }
+    }
+
     /** Palettes, masks, the name's colour, the sounds and particles, and the right click. */
     private static void checkLooksAndFx(TierDefinition def, TierReport report) {
         if (def.base_mod) {
             oneOf(def.tier.left_out, "tier.left_out", List.of("hide", "remove"), report);
+            checkRegisteredWithout(def, report);
             if (def.standalone) {
                 report.error("'base_mod' is only for tier files: a single weapon file is not one of Jaam's Weaponry's tiers");
             } else if (def.base_namespace != null && !def.base_namespace.isBlank()

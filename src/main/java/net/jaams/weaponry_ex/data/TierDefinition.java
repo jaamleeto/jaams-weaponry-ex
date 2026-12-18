@@ -12,6 +12,9 @@ import net.minecraft.world.item.Rarity;
 
 public class TierDefinition {
 
+    /** Ids a definition can not have: they are folders or files of the mod's own. */
+    public static final java.util.Set<String> RESERVED_IDS = java.util.Set.of("base", "presets", "preview");
+
     public String id;
 
     public String display_name;
@@ -88,7 +91,7 @@ public class TierDefinition {
     }
 
     public net.minecraft.resources.ResourceLocation baseId(String registryName) {
-        return new net.minecraft.resources.ResourceLocation(baseNamespace(), baseName(registryName));
+        return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(baseNamespace(), baseName(registryName));
     }
 
     /** Whether the tier is from an addon of Jaam's Weaponry, not from the base mod. */
@@ -353,4 +356,10 @@ public class TierDefinition {
     }
 
     public Conditions conditions = new Conditions();
+
+    /**
+     * For one of Jaam's Weaponry's own tiers: the mods that mod registers it with (information shown in the editor).
+     * This mod registers the tier without them whenever "conditions" hold.
+     */
+    public java.util.List<String> base_requires = new java.util.ArrayList<>();
 }

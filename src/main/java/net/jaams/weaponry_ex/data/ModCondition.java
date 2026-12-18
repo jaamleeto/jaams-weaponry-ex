@@ -14,6 +14,16 @@ public class ModCondition {
 
     public String id;
 
+    /** The mod the condition is about ("modid", or the older "mod" / "id"); "" when none is written. */
+    public String modId() {
+        for (String value : new String[] { modid, mod, id }) {
+            if (value != null && !value.trim().isEmpty()) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
     public boolean test() {
         String conditionId = modid;
         if (conditionId == null || conditionId.trim().isEmpty()) {

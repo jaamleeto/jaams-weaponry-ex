@@ -61,7 +61,7 @@ public class TierProperties {
 
     public String rarity = "common";
 
-    private int parsedColor = Integer.MIN_VALUE;
+    private transient int parsedColor = Integer.MIN_VALUE;
 
     /** The rarity is read on every tooltip: an unknown one is reported once. */
     private transient boolean rarityWarned;

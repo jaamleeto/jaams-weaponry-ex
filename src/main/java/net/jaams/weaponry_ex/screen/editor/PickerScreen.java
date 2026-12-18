@@ -41,10 +41,10 @@ public final class PickerScreen extends Screen {
 
         /** The item of the id, when there is one. */
         Icons ITEMS = (graphics, value, x, y) -> {
-            ResourceLocation id = ResourceLocation.tryParse(value);
-            if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
-                graphics.renderFakeItem(new ItemStack(BuiltInRegistries.ITEM.get(id)), x, y);
+            if (value.startsWith("@")) {
+                return;
             }
+            net.jaams.weaponry_ex.screen.IngredientIcon.draw(graphics, value, x, y);
         };
     }
 

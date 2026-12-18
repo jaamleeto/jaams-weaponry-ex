@@ -17,7 +17,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 
 /**
  * A heading of a form (gold), with what it is about as its tooltip: the place of the notes that used to be grey lines
- * under the options. A small "?" after it says it has one. It takes no clicks.
+ * under the options. It lights up under the mouse when it has one. It takes no clicks.
  */
 @OnlyIn(Dist.CLIENT)
 public class HeadingWidget extends AbstractWidget {
@@ -36,12 +36,9 @@ public class HeadingWidget extends AbstractWidget {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
         int textY = getY() + (height - font.lineHeight) / 2 + 1;
-        int room = width - (help ? 10 : 0);
-        Vanilla.scrolling(graphics, font, getMessage(), getX(), textY, room, 0xFFAA00, false);
-        if (help) {
-            int x = getX() + Math.min(room, font.width(getMessage())) + 3;
-            graphics.drawString(font, "?", x, textY, isHovered() ? 0xFFFFFF : 0x707070, false);
-        }
+        // Its help shows when it is hovered (it lights up then); no mark after it.
+        Vanilla.scrolling(graphics, font, getMessage(), getX(), textY, width, help && isHovered() ? 0xFFD060 : 0xFFAA00,
+                false);
     }
 
     @Override

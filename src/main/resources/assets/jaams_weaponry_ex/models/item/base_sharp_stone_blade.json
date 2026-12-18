@@ -2,6 +2,7 @@
   "parent": "item/handheld",
   "textures": {
     "layer0": "jaams_weaponry_ex:item/base_sharp_stone_blade_0",
-    "layer1": "jaams_weaponry_ex:item/base_sharp_stone_blade_1"
+    "layer1": "jaams_weaponry_ex:item/base_sharp_stone_blade_1",
+    "layer2": "jaams_weaponry_ex:item/base_sharp_stone_blade_2"
   }
 }

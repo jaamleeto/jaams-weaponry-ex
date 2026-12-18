@@ -41,8 +41,8 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public class ColorPickerScreen extends Screen {
     private static final int SQUARE = 64;
-    private static final ResourceLocation SV_TEXTURE = new ResourceLocation(JaamsWeaponryExMod.MODID, "picker/square");
-    private static final ResourceLocation HUE_TEXTURE = new ResourceLocation(JaamsWeaponryExMod.MODID, "picker/hue");
+    private static final ResourceLocation SV_TEXTURE = ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "picker/square");
+    private static final ResourceLocation HUE_TEXTURE = ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "picker/hue");
     /** The colours picked last, newest first (kept while the game runs). */
     private static final List<Integer> RECENT = new ArrayList<>();
 
@@ -97,18 +97,40 @@ public class ColorPickerScreen extends Screen {
         return String.format("#%06X", color());
     }
 
+    /** A heading of a group of swatches, on its own line above them. */
+    private record Heading(String key, int x, int y, int w) {
+    }
+
+    private final List<Heading> headings = new ArrayList<>();
+    /** The right column: the hex field, old and new, the swatches (x and width), and where the picked item is drawn. */
+    private int columnX;
+    private int columnW;
+    private int previewY;
+    private int itemX = -1;
+    private int itemY;
+    private int bottomLimit;
+
     @Override
     protected void init() {
         int top = EditorLayout.BODY_TOP + 6;
         int bottom = EditorLayout.bodyBottom(height) - 4;
-        int size = Math.max(60, Math.min(150, Math.min(bottom - top - 30, width / 2 - 40)));
-        int left = width / 2 - size - 30;
+        bottomLimit = bottom;
+        // The square and the hue bar on the left, the column on the right; on a narrow window the column goes under.
+        int column = 150;
+        boolean stacked = width < 60 + 12 + 14 + column + 40;
+        int size = stacked ? Math.max(48, Math.min(110, Math.min(width - 60, (bottom - top) / 2 - 10)))
+                : Math.max(56, Math.min(150, Math.min(bottom - top, width - 12 - 14 - column - 40)));
+        int group = size + 6 + 12 + (stacked ? 0 : 14 + column);
+        int left = Math.max(8, (width - group) / 2);
         sv = new Rect(left, top, size, size);
         hueRect = new Rect(sv.right() + 6, top, 12, size);
-        int x = hueRect.right() + 14;
-        int w = Math.min(170, width - x - 10);
+        int x = stacked ? left : hueRect.right() + 14;
+        int w = stacked ? Math.max(80, Math.min(width - 16 - left, 220)) : Math.min(column + 20, width - x - 8);
+        int y = stacked ? sv.bottom() + 8 : top;
+        columnX = x;
+        columnW = w;
 
-        hex = new EditBox(font, x + 1, top + 1, w - 2, 16, Component.literal("Hex"));
+        hex = new EditBox(font, x + 1, y + 1, w - 2, 16, Component.literal("Hex"));
         hex.setMaxLength(9);
         hex.setValue(hexText());
         hex.setResponder(text -> {
@@ -117,22 +139,35 @@ public class ColorPickerScreen extends Screen {
             }
         });
         addRenderableWidget(hex);
+        y += 22;
+        previewY = y;
+        y += 16 + 8;
 
-        // The dyes, the recent colours and an item's colours: rows of swatches.
+        // The dyes, the last colours and an item's colours: each group with its heading on a line of its own.
         swatches.clear();
-        int sy = top + 54;
-        int per = Math.max(4, w / 14);
+        headings.clear();
+        int per = Math.max(4, (w + 2) / 14);
         List<Integer> dyes = new ArrayList<>();
         for (DyeColor dye : DyeColor.values()) {
             dyes.add(dye.getTextColor() & 0xFFFFFF);
         }
-        sy = swatchRow(dyes, x, sy, per) + 14;
-        sy = swatchRow(RECENT, x, sy, per) + 14;
+        headings.add(new Heading("screen.jaams_weaponry_ex.color.dyes", x, y, w));
+        y = swatchRow(dyes, x, y + 11, per) + 6;
+        if (!RECENT.isEmpty()) {
+            headings.add(new Heading("screen.jaams_weaponry_ex.color.recent", x, y, w));
+            y = swatchRow(RECENT, x, y + 11, per) + 6;
+        }
         addRenderableWidget(Button.builder(Component.translatable("screen.jaams_weaponry_ex.color.from_item"), b -> pickItem())
-                .bounds(x, sy, w, 18).tooltip(Tooltip.create(Component.translatable("screen.jaams_weaponry_ex.color.from_item.tooltip")))
+                .bounds(x, y, w, 18).tooltip(Tooltip.create(Component.translatable("screen.jaams_weaponry_ex.color.from_item.tooltip")))
                 .build());
-        sy += 22;
-        swatchRow(itemColors, x, sy, per);
+        y += 22;
+        itemX = -1;
+        if (item != null && !itemColors.isEmpty()) {
+            // The item first, its shades after it on the same rows (never under it).
+            itemX = x;
+            itemY = y - 2;
+            swatchRow(itemColors, x + 20, y, Math.max(2, (w - 20 + 2) / 14));
+        }
 
         List<Component> right = new ArrayList<>();
         if (optional) {
@@ -216,23 +251,31 @@ public class ColorPickerScreen extends Screen {
         if (hex != null && !hex.isFocused() && !hex.getValue().equalsIgnoreCase(hexText())) {
             hex.setValue(hexText());
         }
-        int x = hueRect.right() + 14;
-        int w = hex == null ? 100 : hex.getWidth() + 2;
-        // Old and new.
-        int py = sv.y() + 22;
+        int x = columnX;
+        int w = columnW;
+        // Old and new, side by side.
+        int py = previewY;
         Vanilla.entityBox(graphics, x, py, x + w, py + 16);
         int half = w / 2;
         if (old != null) {
             graphics.fill(x + 1, py + 1, x + half, py + 15, 0xFF000000 | old);
         } else {
-            graphics.drawString(font, "-", x + half / 2 - 2, py + 4, 0x909090, false);
+            Vanilla.scrolling(graphics, font, Component.translatable("screen.jaams_weaponry_ex.color.none"), x + 4, py + 4,
+                    half - 6, 0x909090, false);
         }
         graphics.fill(x + half, py + 1, x + w - 1, py + 15, 0xFF000000 | color());
-        // The swatches and their headings.
-        label(graphics, "screen.jaams_weaponry_ex.color.dyes", x, sv.y() + 54 - 10);
+        // The headings and the swatches (only those that fit above the footer).
+        for (Heading heading : headings) {
+            if (heading.y() + 9 <= bottomLimit) {
+                label(graphics, heading.key(), heading.x(), heading.y(), heading.w());
+            }
+        }
         boolean any = false;
         for (Swatch swatch : swatches) {
             Rect r = swatch.rect();
+            if (r.bottom() > bottomLimit) {
+                continue;
+            }
             graphics.fill(r.x() - 1, r.y() - 1, r.right() + 1, r.bottom() + 1, 0xFF000000);
             graphics.fill(r.x(), r.y(), r.right(), r.bottom(), 0xFF000000 | swatch.color());
             if (r.contains(mouseX, mouseY)) {
@@ -241,15 +284,8 @@ public class ColorPickerScreen extends Screen {
                 any = true;
             }
         }
-        if (!RECENT.isEmpty()) {
-            Swatch first = swatches.stream().filter(s -> RECENT.contains(s.color())).findFirst().orElse(null);
-            if (first != null) {
-                label(graphics, "screen.jaams_weaponry_ex.color.recent", x, first.rect().y() - 10);
-            }
-        }
-        if (item != null && !itemColors.isEmpty()) {
-            Swatch last = swatches.get(swatches.size() - itemColors.size());
-            graphics.renderFakeItem(item, x + w - 16, last.rect().y() - 1);
+        if (item != null && itemX >= 0 && itemY + 16 <= bottomLimit) {
+            graphics.renderFakeItem(item, itemX, itemY);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
         if (!any && sv.contains(mouseX, mouseY)) {
@@ -257,8 +293,10 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
-    private void label(GuiGraphics graphics, String key, int x, int y) {
-        graphics.drawString(font, Component.translatable(key).withStyle(ChatFormatting.GRAY), x, y, 0xA0A0A0, false);
+    /** A heading of the swatches, sliding within its column when it is longer. */
+    private void label(GuiGraphics graphics, String key, int x, int y, int width) {
+        net.jaams.weaponry_ex.screen.Vanilla.scrolling(graphics, font, Component.translatable(key).withStyle(ChatFormatting.GRAY),
+                x, y, width, 0xA0A0A0, false);
     }
 
     /** The square: made again (64 x 64, drawn bigger) only when the hue moves. */
@@ -311,7 +349,7 @@ public class ColorPickerScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
             for (Swatch swatch : swatches) {
-                if (swatch.rect().contains(mouseX, mouseY)) {
+                if (swatch.rect().bottom() <= bottomLimit && swatch.rect().contains(mouseX, mouseY)) {
                     setColor(swatch.color());
                     return true;
                 }

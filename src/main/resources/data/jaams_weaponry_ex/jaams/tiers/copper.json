@@ -3,6 +3,17 @@
     "display_name": "Copper",
     "base_mod": true,
     "enabled": true,
+    "base_requires": [
+        "copperagebackport"
+    ],
+    "conditions": {
+        "mods": [
+            {
+                "modid": "copperagebackport",
+                "required": true
+            }
+        ]
+    },
     "properties": {
         "color": "#E77C56",
         "original_look": true,
@@ -17,7 +28,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "minecraft:copper_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "katana": {
@@ -98,6 +115,7 @@
             "greathammer",
             "pistol"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_compressed_stone"
     }
 }

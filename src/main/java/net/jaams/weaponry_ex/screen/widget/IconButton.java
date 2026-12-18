@@ -51,7 +51,7 @@ public final class IconButton extends Button {
     }
 
     public static ResourceLocation texture(String icon) {
-        return new ResourceLocation(JaamsWeaponryExMod.MODID, "textures/gui/editor/" + icon + ".png");
+        return ResourceLocation.fromNamespaceAndPath(JaamsWeaponryExMod.MODID, "textures/gui/editor/" + icon + ".png");
     }
 
     /** The size of a button that shows an item: a vanilla slot, the item's 16 pixels with the button's edge around. */

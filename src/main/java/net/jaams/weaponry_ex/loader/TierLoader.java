@@ -19,6 +19,8 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+
+import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,13 +49,19 @@ public final class TierLoader {
     private static final String CONFIG_ITEM = "jaams/weaponry_ex/item";
 
     private static volatile List<TierDefinition> tiers = List.of();
-    private static volatile Scan result = new Scan(List.of(), List.of());
+    private static volatile Scan result = new Scan(List.of(), List.of(), List.of());
+    /** The definitions turned off by their conditions during the scan running now (their ids are taken). */
+    private static List<TierDefinition> scanBlocked = new ArrayList<>();
     private static volatile boolean loaded = false;
 
     private TierLoader() {
     }
 
-    public record Scan(List<TierDefinition> tiers, List<TierReport> reports) {
+    /**
+     * What a scan found: the definitions loaded, every report, and the definitions of Jaam's Weaponry's own tiers (or
+     * its addons') turned off by their conditions while that mod is installed: those tiers are not registered at all.
+     */
+    public record Scan(List<TierDefinition> tiers, List<TierReport> reports, List<TierDefinition> blocked) {
     }
 
     public static synchronized Scan load() {
@@ -69,6 +77,7 @@ public final class TierLoader {
     public static synchronized Scan scan() {
         List<TierDefinition> result = new ArrayList<>();
         List<TierReport> reports = new ArrayList<>();
+        scanBlocked = new ArrayList<>();
         readConfigFolder(CONFIG_TIER, false, result, reports);
         readConfigFolder(CONFIG_ITEM, true, result, reports);
         readOwnMod(false, result, reports);
@@ -79,7 +88,14 @@ public final class TierLoader {
         }
         checkTabAnchors(result, reports);
         LOGGER.debug("Tier scan: {} anchor(s) found, {} definition(s) parsed", anchorCount, result.size());
-        return new Scan(List.copyOf(result), List.copyOf(reports));
+        List<TierDefinition> blocked = new ArrayList<>();
+        for (TierDefinition def : scanBlocked) {
+            if (def.base_mod && !def.standalone) {
+                blocked.add(def);
+            }
+        }
+        scanBlocked = new ArrayList<>();
+        return new Scan(List.copyOf(result), List.copyOf(reports), List.copyOf(blocked));
     }
 
     private static void checkTabAnchors(List<TierDefinition> tiers, List<TierReport> reports) {
@@ -156,7 +172,9 @@ public final class TierLoader {
             if (dir != null && Files.isDirectory(dir)) {
                 LOGGER.debug("Scanning {} folder in mod file '{}': {}", standalone ? "item" : "tier",
                         modFile.getFileName(), dir);
-                readDirContainer(dir, standalone, out, reports);
+                // Named as a jar's file ("<jar>!/data/.../tiers/diamond.json"): the editor lists these as the mod's
+                // own definitions (read only, saved as an override in the config folder).
+                readDirContainer(dir, standalone, out, reports, modFile.getFileName() + "!/" + folder);
             } else {
                 LOGGER.debug("No folder '{}' inside mod file '{}'", folder, modFile.getFileName());
             }
@@ -256,6 +274,12 @@ public final class TierLoader {
 
     private static void readDirContainer(Path dir, boolean standalone, List<TierDefinition> out,
             List<TierReport> reports) {
+        readDirContainer(dir, standalone, out, reports, null);
+    }
+
+    /** {@code sourcePrefix}: how the files are named in the reports (the folder's name when null). */
+    private static void readDirContainer(Path dir, boolean standalone, List<TierDefinition> out,
+            List<TierReport> reports, @Nullable String sourcePrefix) {
         List<Path> files = new ArrayList<>();
         try (var stream = Files.list(dir)) {
             stream.filter(Files::isRegularFile)
@@ -267,7 +291,8 @@ public final class TierLoader {
         }
 
         files.sort((a, b) -> a.getFileName().toString().compareTo(b.getFileName().toString()));
-        String folder = dir.getFileName() == null ? dir.toString() : dir.getFileName().toString();
+        String folder = sourcePrefix != null ? sourcePrefix
+                : dir.getFileName() == null ? dir.toString() : dir.getFileName().toString();
         for (Path file : files) {
             String source = folder + "/" + file.getFileName();
             try {
@@ -293,16 +318,27 @@ public final class TierLoader {
             report.skip("it is a tier of '" + def.baseNamespace() + "', which is not installed");
             return;
         }
-        if (def.conditions != null && !def.conditions.matches()) {
-            report.skip("conditions are not met, so this definition is not loaded");
-            return;
-        }
         for (TierDefinition loaded : out) {
             if (loaded.id.equals(def.id)) {
                 report.skip("another tier or item already uses the id '" + def.id + "', so this file is "
                         + "left out");
                 return;
             }
+        }
+        for (TierDefinition blocked : scanBlocked) {
+            if (blocked.id.equals(def.id) && blocked.standalone == def.standalone) {
+                // A file before this one (the config folder's copy) has the id and is turned off: it wins, so a
+                // copy can turn a tier off for good (the mod's own file is not loaded in its place).
+                report.skip("the file '" + blocked.id + "' read before it turns this tier off");
+                return;
+            }
+        }
+        if (def.conditions != null && !def.conditions.matches()) {
+            scanBlocked.add(def);
+            report.skip(def.base_mod
+                    ? "conditions are not met: this tier of '" + def.baseNamespace() + "' is not registered at all"
+                    : "conditions are not met, so this definition is not loaded");
+            return;
         }
 
         TierValidator.checkNameCollisions(def, out, report);

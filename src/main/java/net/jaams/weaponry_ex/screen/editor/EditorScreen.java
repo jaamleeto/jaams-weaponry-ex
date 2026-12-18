@@ -2,6 +2,7 @@ package net.jaams.weaponry_ex.screen.editor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -325,12 +326,43 @@ public abstract class EditorScreen extends Screen {
         List<Action> leftAll = new ArrayList<>();
         leftAll.add(new Action(CommonComponents.GUI_BACK, b -> onClose()));
         leftAll.addAll(left);
-        footer = EditorLayout.footer(width, height,
-                leftAll.stream().mapToInt(a -> EditorLayout.buttonWidth(font.width(a.label()), 60)).toArray(),
-                right.stream().mapToInt(a -> EditorLayout.buttonWidth(font.width(a.label()), 60)).toArray());
+        int[] leftWidths = leftAll.stream().mapToInt(a -> EditorLayout.buttonWidth(font.width(a.label()), 60)).toArray();
+        int[] rightWidths = right.stream().mapToInt(a -> EditorLayout.buttonWidth(font.width(a.label()), 60)).toArray();
+        // A small window: the buttons after "Back" go into one "..." button, so every label stays whole and the status
+        // keeps its room (the buttons still exist, for their state, but are not on the screen).
+        boolean fold = left.size() > 1 && java.util.Arrays.stream(leftWidths).sum() + java.util.Arrays.stream(rightWidths).sum()
+                + 140 > width - 2 * EditorLayout.MARGIN;
         List<Button> out = new ArrayList<>();
-        for (int i = 0; i < leftAll.size(); i++) {
-            out.add(footerButton(leftAll.get(i), footer.left()[i]));
+        if (fold) {
+            int more = EditorLayout.buttonWidth(font.width("..."), 24);
+            footer = EditorLayout.footer(width, height, new int[] { leftWidths[0], more }, rightWidths);
+            out.add(footerButton(leftAll.get(0), footer.left()[0]));
+            List<Button> hidden = new ArrayList<>();
+            for (Action action : left) {
+                Button.Builder builder = Button.builder(action.label(), action.press()).bounds(0, 0, 1, 1);
+                Button button = builder.build();
+                hidden.add(button);
+                out.add(button);
+            }
+            Rect cell = footer.left()[1];
+            addRenderableWidget(Button.builder(Component.literal("..."), b -> {
+                List<ChoiceScreen.Choice> choices = new ArrayList<>();
+                for (int i = 0; i < left.size(); i++) {
+                    Button button = hidden.get(i);
+                    if (button.active) {
+                        choices.add(ChoiceScreen.Choice.of(left.get(i).label(), left.get(i).tooltip(), button::onPress));
+                    }
+                }
+                if (!choices.isEmpty()) {
+                    minecraft.setScreen(new ChoiceScreen(this, Component.translatable("screen.jaams_weaponry_ex.more"), choices));
+                }
+            }).bounds(cell.x(), cell.y(), cell.w(), cell.h())
+                    .tooltip(Tooltip.create(Component.translatable("screen.jaams_weaponry_ex.more"))).build());
+        } else {
+            footer = EditorLayout.footer(width, height, leftWidths, rightWidths);
+            for (int i = 0; i < leftAll.size(); i++) {
+                out.add(footerButton(leftAll.get(i), footer.left()[i]));
+            }
         }
         for (int i = 0; i < right.size(); i++) {
             out.add(footerButton(right.get(i), footer.right()[i]));
@@ -381,7 +413,77 @@ public abstract class EditorScreen extends Screen {
         void add(int x, int y, int width, int height);
     }
 
+    /** A heading: dropped when nothing follows it before the next heading (it would head nothing). */
+    protected interface HeadingRow extends Row {
+    }
+
+    /** The rows without the headings that head nothing. */
+    protected static List<Row> withoutEmptyHeadings(List<Row> rows) {
+        List<Row> out = new java.util.ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            if (row instanceof HeadingRow && (i + 1 >= rows.size() || rows.get(i + 1) instanceof HeadingRow)) {
+                continue;
+            }
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** The value each field of the form edits, by its widget (a right click resets it; a changed one is marked). */
+    protected final Map<net.minecraft.client.gui.components.events.GuiEventListener, String> widgetPaths =
+            new java.util.IdentityHashMap<>();
+
+    /** A row whose widgets edit the value at {@code path} (the widgets it adds are bound to it). */
+    protected Row pathed(String path, Row row) {
+        return new PathRow(path, row);
+    }
+
+    /** A row that edits one value: its path is what a search of the options matches, with the field's name. */
+    protected final class PathRow implements Row {
+        private final String path;
+        private final Row inner;
+
+        PathRow(String path, Row inner) {
+            this.path = path;
+            this.inner = inner;
+        }
+
+        public String path() {
+            return path;
+        }
+
+        @Override
+        public void add(int x, int y, int w, int h) {
+            int before = children().size();
+            inner.add(x, y, w, h);
+            for (int i = before; i < children().size(); i++) {
+                widgetPaths.put(children().get(i), path);
+            }
+        }
+    }
+
+    /** Ctrl+S. */
+    protected void saveShortcut() {
+    }
+
+    /** Ctrl+F. */
+    protected void searchShortcut() {
+    }
+
+    /** Whether the value at a path differs from the file's original (the mod's own version). */
+    protected boolean differsFromOriginal(String path) {
+        return false;
+    }
+
+    /** Puts the value at a path back to the original (or the default); false when there is nothing to reset. */
+    protected boolean resetToOriginal(String path) {
+        return false;
+    }
+
     protected void layoutForm(List<Row> rows, Rect area) {
+        widgetPaths.clear();
+        rows = withoutEmptyHeadings(rows);
         if (area.isEmpty()) {
             formSlice = null;
             return;
@@ -416,6 +518,10 @@ public abstract class EditorScreen extends Screen {
         if (!help.getString().isEmpty()) {
             text.append("\n").append(help.copy().withStyle(ChatFormatting.WHITE));
         }
+        if (!key.startsWith("lang:")) {
+            text.append("\n").append(Component.translatable("screen.jaams_weaponry_ex.field.reset_hint")
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
         return Tooltip.create(text);
     }
 
@@ -431,21 +537,21 @@ public abstract class EditorScreen extends Screen {
     }
 
     protected Row numberRow(String key, double min, double max, double step, DoubleSupplier get, DoubleConsumer set) {
-        return (x, y, w, h) -> addRenderableWidget(new NumberField(x, y, w, h, field(key), min, max, step, "",
+        return pathed(key, (x, y, w, h) -> addRenderableWidget(new NumberField(x, y, w, h, field(key), min, max, step, "",
                 get.getAsDouble(), value -> {
                     set.accept(value);
                     editingKey = key;
                     changed();
                     editingKey = null;
-                })).setTooltip(fieldHelp(key));
+                })).setTooltip(fieldHelp(key)));
     }
 
     protected Row toggleRow(String key, BooleanSupplier get, Consumer<Boolean> set) {
-        return (x, y, w, h) -> addRenderableWidget(CycleButton.onOffBuilder(get.getAsBoolean())
+        return pathed(key, (x, y, w, h) -> addRenderableWidget(CycleButton.onOffBuilder(get.getAsBoolean())
                 .create(x, y, w, h, field(key), (b, value) -> {
                     set.accept(value);
                     changed();
-                })).setTooltip(fieldHelp(key));
+                })).setTooltip(fieldHelp(key)));
     }
 
     /** A text field with its name in front, red (and not applied) while the value does not fit. */
@@ -463,6 +569,12 @@ public abstract class EditorScreen extends Screen {
 
     /** The same, its text coloured by {@code colour} (red, yellow or the usual grey). */
     protected Row textRow(String key, Supplier<String> get, Consumer<String> set, Predicate<String> valid,
+            java.util.function.ToIntFunction<String> colour, int trim, @Nullable TrailingWidget extra) {
+        return key.startsWith("lang:") ? textRowBody(key, get, set, valid, colour, trim, extra)
+                : pathed(key, textRowBody(key, get, set, valid, colour, trim, extra));
+    }
+
+    private Row textRowBody(String key, Supplier<String> get, Consumer<String> set, Predicate<String> valid,
             java.util.function.ToIntFunction<String> colour, int trim, @Nullable TrailingWidget extra) {
         return (x0, y, w0, h) -> {
             int room = labelRoom(w0);
@@ -528,7 +640,8 @@ public abstract class EditorScreen extends Screen {
     }
 
     protected Row headingRow(Component text, @Nullable Component help) {
-        return (x, y, w, h) -> addRenderableWidget(new net.jaams.weaponry_ex.screen.widget.HeadingWidget(x, y, w, h, text, help));
+        return (HeadingRow) (x, y, w, h) -> addRenderableWidget(
+                new net.jaams.weaponry_ex.screen.widget.HeadingWidget(x, y, w, h, text, help));
     }
 
     /** A heading with a back button before it (the fields of one weapon: back to every weapon). */
@@ -581,6 +694,14 @@ public abstract class EditorScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
+        // A gold mark beside each field whose value is not the original's.
+        for (Map.Entry<net.minecraft.client.gui.components.events.GuiEventListener, String> entry : widgetPaths.entrySet()) {
+            if (entry.getKey() instanceof net.minecraft.client.gui.components.AbstractWidget widget && widget.visible
+                    && differsFromOriginal(entry.getValue())) {
+                graphics.fill(widget.getX() - 3, widget.getY() + 2, widget.getX() - 1, widget.getY() + widget.getHeight() - 2,
+                        0xFFFFAA00);
+            }
+        }
         if (jsonPanelOpen && !layout.json.isEmpty()) {
             json.render(graphics, jsonSource());
         }
@@ -610,6 +731,16 @@ public abstract class EditorScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (jsonPanelOpen && button == 0 && !json.editing() && json.mouseClicked(jsonSource(), mouseX, mouseY)) {
             return true;
+        }
+        if (button == 1) {
+            // A right click on a field: its value back to the original.
+            for (Map.Entry<net.minecraft.client.gui.components.events.GuiEventListener, String> entry
+                    : new java.util.ArrayList<>(widgetPaths.entrySet())) {
+                if (entry.getKey() instanceof net.minecraft.client.gui.components.AbstractWidget widget && widget.visible
+                        && widget.isMouseOver(mouseX, mouseY) && resetToOriginal(entry.getValue())) {
+                    return true;
+                }
+            }
         }
         if (formSlice != null && formSlice.scrolls()) {
             updateFormBar();
@@ -671,11 +802,25 @@ public abstract class EditorScreen extends Screen {
         boolean typing = getFocused() instanceof MultiLineEditBox;
         if (Screen.hasControlDown() && !typing) {
             if (key == GLFW.GLFW_KEY_Z) {
-                undo();
+                if (Screen.hasShiftDown()) {
+                    redo();
+                } else {
+                    undo();
+                }
                 return true;
             }
             if (key == GLFW.GLFW_KEY_Y) {
                 redo();
+                return true;
+            }
+        }
+        if (Screen.hasControlDown()) {
+            if (key == GLFW.GLFW_KEY_S) {
+                saveShortcut();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_F) {
+                searchShortcut();
                 return true;
             }
         }

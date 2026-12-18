@@ -72,9 +72,10 @@ public class MaskEditorScreen extends Screen {
             int n = pixels.width() * pixels.height();
             auto = new char[n];
             for (int i = 0; i < n; i++) {
+                boolean decoration = pixels.decoration() != null && (pixels.decoration()[i] >>> 24) != 0;
                 boolean handle = pixels.handle() != null && (pixels.handle()[i] >>> 24) != 0;
                 boolean material = (pixels.material()[i] >>> 24) != 0;
-                auto[i] = handle ? 'h' : material ? 'm' : '.';
+                auto[i] = decoration ? 'd' : handle ? 'h' : material ? 'm' : '.';
             }
             mask = auto.clone();
             if (rows != null && !rows.isEmpty()) {
@@ -90,6 +91,10 @@ public class MaskEditorScreen extends Screen {
 
         /** The pixel as the default textures draw it: the handle over the material. */
         int source(int i) {
+            int d = pixels.decoration() == null ? 0 : pixels.decoration()[i];
+            if ((d >>> 24) != 0) {
+                return d;
+            }
             int h = pixels.handle() == null ? 0 : pixels.handle()[i];
             return (h >>> 24) != 0 ? h : pixels.material()[i];
         }

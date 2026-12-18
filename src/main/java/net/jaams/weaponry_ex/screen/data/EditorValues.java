@@ -90,7 +90,42 @@ public final class EditorValues {
     }
 
     private static List<String> ids(Registry<?> registry) {
-        return registry.keySet().stream().map(Object::toString).sorted().toList();
+        // Read once per registry (they do not change once the game is loaded): the editors ask while laying out and
+        // on every key typed in a field that names an id.
+        IdList cached = IDS.get(registry);
+        if (cached == null || cached.size() != registry.keySet().size()) {
+            cached = new IdList(registry.keySet().stream().map(Object::toString).sorted().toList());
+            IDS.put(registry, cached);
+        }
+        return cached;
+    }
+
+    private static final java.util.Map<Registry<?>, IdList> IDS = new java.util.IdentityHashMap<>();
+
+    /** A sorted list of ids whose "contains" is a lookup, not a walk through thousands of them. */
+    private static final class IdList extends java.util.AbstractList<String> implements java.util.RandomAccess {
+        private final List<String> ids;
+        private final java.util.Set<String> set;
+
+        IdList(List<String> ids) {
+            this.ids = ids;
+            this.set = new java.util.HashSet<>(ids);
+        }
+
+        @Override
+        public String get(int index) {
+            return ids.get(index);
+        }
+
+        @Override
+        public int size() {
+            return ids.size();
+        }
+
+        @Override
+        public boolean contains(Object value) {
+            return set.contains(value);
+        }
     }
 
     // --------------------------------------------------------------------------------------------

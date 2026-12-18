@@ -15,6 +15,13 @@ Jaam's Weaponry: Extended serves as an official expansion framework for Jaam's W
 
 ## Handle colour and your own textures
 
+The single weapons (nunchaku, giant shuriken, bokken, the bows and crossbows, the broom...) and the slingshot use the original mod's textures split
+into layers: `base_<weapon>_0` the material (grey, takes the tier's colour), `_1` the handle (grey too; takes the
+handle colour, or by default the colour in `assets/jaams_weaponry_ex/base_handle_colors.json` that gives back the
+original wood) and `_2` what is never tinted (chains, bow strings, arrows, stakes, fireworks, the whip's leather, the gold
+of the royal weapons). The 3D in-hand models (broom, flint hammer) draw each piece once per layer. A palette applies to every
+picture of a weapon (a bow pulled, a crossbow loaded); a mask only to the icon. The mask editor starts with those pixels as "decoration" and can move them to another layer.
+
 Every weapon has two layers: the material (layer 0, tinted with `properties.color`) and the handle (layer 1).
 
 - `properties.handle_color` tints the handle of every weapon of the file (the default handle is turned into grey shades first, so the colour shows evenly). Leave it out to keep the handles as drawn.
@@ -70,8 +77,15 @@ The mod ships a definition for each tier of Jaam's Weaponry (wooden, stone, iron
 - Weapons added to a base tier (in the preview, right click) are new items in its namespace (`jaams_weaponry:diamond_pistol`).
 - Weapons left out: with `tier.left_out` `"hide"` (the default) they still exist, for the worlds that have them, but lose their recipes and leave the creative tab, JEI and the suggestions of `/give`; with `"remove"` they are not registered at all (worlds lose them; the base mod's tags that list them skip them instead of failing).
 - The tiers of two addons can be edited the same way, when they are installed: Silver and Necromium of *Jaam's Weaponry: Caverns and Chasms Addon* (`jaams_weaponry_cc`), and Dark Metal, Forgotten Steel and Vintage Alloy of *Jaam's Weaponry: Moongose Addon* (`jaams_weaponry_ma`). Their files say which mod they are from with `"base_namespace"`, and `"base_prefix"` when the weapons are named differently from the id (`"vintage"` for `jaams_weaponry_ma:vintage_katana`). A tier of an addon that is not installed is not loaded, and one whose material mod is missing (each file lists it in `conditions`) is skipped.
+- The takeover needs this mod's mixins: the jar names them in its manifest (`MixinConfigs`, set in `build.gradle`; Forge 1.20.1 does not read `[[mixins]]` from `mods.toml`). Without them the original mods keep their weapons and the editor says so.
+- Whether a tier exists is up to its file: `conditions` (mods that must be installed, or must not be with `"required": false`, and `any_mods`, a list of which one is enough) and `enabled`. `base_requires` tells which mods the original mod waits for. A tier with no required mods (or whose conditions hold) is always there: when the original mod left it out, this mod registers it anyway, with its materials and the original mod's recipes of it. Every tier ships with the conditions of the original mod (Copper needs Copper Age Backport); take that condition out in the editor and Copper is there without it, or add more mods it needs. When they do not hold, or with `enabled: false`, the tier is turned off: its weapons and materials are hidden (`tier.left_out` `"hide"`) or not registered at all (`"remove"`). A copy in the config folder that turns a tier off keeps the shipped file from loading in its place. Changes need a restart.
+- With `properties.original_look` on (the default), the weapons the original mod had keep its models and textures (and Shinerite its dye colouring) in the game and in every editor and preview; only weapons added to the tier, or the tier with it off, use this mod's look.
 - Every weapon of a tier is made this way, guns included. The few with a class of their own (the Netherite and Enderium shotguns, and the Necromium and Dark Metal ones of the addons) only added a melee attack that wears them when they hit: their files give them that attack damage and speed, and a gun with an attack damage of its own loses durability on each hit as those did. The heavier weapons are repaired with the tier's double or heavy material, as in the original mods.
-- "Reset" in the editor goes back to the shipped definition; turning the file off (`enabled: false`) or deleting its override gives the tier back to the base mod's items.
+- "Reset" in the editor goes back to the shipped definition; deleting the override does too.
+
+## The creative tab
+
+The **Tab Editor** (Tools) shows Jaam's Weaponry's creative tab as the game builds it, nine items a row with a line every five rows (one screen of the creative inventory). Drag an item, or pick it and click where it goes; the arrow keys, Home and End move the picked item, the search marks items. Saved, the order is kept in `config/jaams/weaponry_ex/tab_layout.json` and the tab shows it at once; items it does not name (added later) stay after the item they followed. **Default order** removes it. Weapons added to a tier go where the weapon before them is in the tab's order, so one put in place of another takes its place.
 
 ## Recipes of single weapons
 
@@ -87,12 +101,17 @@ The Weapon Editor can make single weapons of every other weapon of Jaam's Weapon
 - The button beside **+ New** edits many files at once: colour, palette, durability ×, damage +, rarity, glint...
 - **Fit to...** under the balance puts the tier's damage bonus, durability and enchantability between two tiers, equal to one, or a tenth past the strongest.
 - The Text section gives each weapon names of its own in every language (pick the weapon in the preview), and adds languages from the game's list.
+- The Text section also writes tooltip lines for the whole tier or for one weapon (added or replacing the tier's), in every language, with a colour and `&` codes.
+- The recipe preview shows the recipe the world really has (datapacks and KubeJS included) while the file is unchanged. A tag is drawn as its items one after the other with a small tag in the corner; an item of a mod that is not installed as a barrier.
+- The search above the form lists the options of every section whose name has the text.
+- Right click an option to put back its original value; on the mod's own files a gold mark shows what differs from the shipped file.
+- Keys: Ctrl+S saves, Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Ctrl+F searches, Tab goes to the next field.
 
 ## Commands and servers
 
 `/jaams weaponry ex list | info <tier>` for everyone; `reload`, `validate [tier]`, `give <players> <tier> <weapon> [count]` and `export <tier>` for operators. `reload` reads the files again and applies what needs no restart, rebuilding recipes, tags and loot.
 
-When a player joins a server the tiers are compared: a tier missing on one side or made of other weapons disconnects the player with the list of what differs; the same weapons with other values only say so in the chat.
+When a player joins a server the tiers are compared: a tier missing on one side or made of other weapons disconnects the player with the list of what differs. When only values differ, the player's game uses the server's for everything that needs no restart (looks, names, tooltips, effects, weapon stats, recipes) while connected, says so in the chat, and lists what still needs the same files and a restart; its own values come back when it leaves. After `reload` the server sends its new values to every connected player. While on another game's server, **Apply now** waits until the player leaves.
 
 ## Applying without a restart
 

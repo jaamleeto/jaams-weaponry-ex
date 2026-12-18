@@ -4,6 +4,9 @@
     "base_mod": true,
     "base_namespace": "jaams_weaponry_ma",
     "enabled": true,
+    "base_requires": [
+        "born_in_chaos_v1"
+    ],
     "conditions": {
         "mods": [
             {
@@ -26,7 +29,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "born_in_chaos_v1:dark_metal_ingot"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "ring": {
@@ -79,6 +88,7 @@
             "greathammer",
             "shotgun"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:double_netherite_ingot"
     }
 }

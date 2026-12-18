@@ -17,7 +17,13 @@
         "dyeable": false
     },
     "recipe": {
-        "recipe_type": "none"
+        "recipe_type": "none",
+        "base_material": "#minecraft:planks"
+    },
+    "tags": {
+        "tier_tag": {
+            "enabled": false
+        }
     },
     "weapon_stats": {
         "dagger_reverse": {
@@ -143,6 +149,7 @@
             "greathammer",
             "slingshot"
         ],
-        "base_tags": false
+        "base_tags": true,
+        "tab_insert_after": "jaams_weaponry:sharp_stone"
     }
 }

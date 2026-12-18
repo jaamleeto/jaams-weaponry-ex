@@ -2,7 +2,8 @@
   "parent": "item/bow",
   "textures": {
     "layer0": "jaams_weaponry_ex:item/base_stake_crossbow_standby_0",
-    "layer1": "jaams_weaponry_ex:item/base_stake_crossbow_standby_1"
+    "layer1": "jaams_weaponry_ex:item/base_stake_crossbow_standby_1",
+    "layer2": "jaams_weaponry_ex:item/base_stake_crossbow_standby_2"
   },
   "display": {
     "thirdperson_righthand": {

@@ -114,12 +114,17 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
 
         TierReport report(Kind kind) {
-            if (report == null || checkedRevision != revision) {
+            // Checked again at most a few times a second while typing (a check reads the whole file).
+            long now = net.minecraft.Util.getMillis();
+            if (report == null || checkedRevision != revision && now - checkedAt >= RECHECK_MS) {
                 report = DefinitionFiles.validate(kind, json);
                 checkedRevision = revision;
+                checkedAt = now;
             }
             return report;
         }
+
+        private long checkedAt;
 
         /** The definition as the loader reads it, parsed again only when the JSON changed; null when it does not fit. */
         @Nullable
@@ -139,16 +144,19 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
 
         private int statusRevision = -1;
+        private long statusAt;
         private List<String> restart = List.of();
         private boolean liveDiffers;
         private boolean loaded;
 
         /** What a restart is needed for, and whether "Apply now" has something to do: worked out once per change. */
         private void status(Kind kind) {
-            if (statusRevision == revision) {
+            long now = net.minecraft.Util.getMillis();
+            if (statusRevision == revision || statusRevision != -1 && now - statusAt < RECHECK_MS) {
                 return;
             }
             statusRevision = revision;
+            statusAt = now;
             loaded = LiveApply.live(json) != null && startupJson != null;
             restart = startupJson == null ? List.of("id")
                     : LiveApply.restartChanges(kind, DefinitionFiles.parse(startupJson), json);
@@ -176,12 +184,15 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
     }
 
+    /** How often what is worked out from a file (its check, what needs a restart) is worked out again while it changes. */
+    private static final long RECHECK_MS = 250L;
+
     protected final Kind kind;
     private final List<Draft> drafts = new ArrayList<>();
     @Nullable
     protected Draft selected;
     private Section section = Section.GENERAL;
-    private String search = "";
+    private String fileSearch = "";
     private final List<Draft> shown = new ArrayList<>();
     private Rect list = Rect.EMPTY;
     private final ScrollBar listBar = new ScrollBar();
@@ -283,9 +294,9 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         EditBox searchBox = new EditBox(font, top[0].x() + 1, top[0].y() + 1, top[0].w() - 2, SMALL_H - 2,
                 Component.translatable("screen.jaams_weaponry_ex.search"));
         Vanilla.hint(searchBox, Component.translatable("screen.jaams_weaponry_ex.search").withStyle(ChatFormatting.DARK_GRAY));
-        searchBox.setValue(search);
+        searchBox.setValue(fileSearch);
         searchBox.setResponder(text -> {
-            search = text;
+            fileSearch = text;
             filter();
         });
         addRenderableWidget(searchBox);
@@ -361,6 +372,12 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         if (selected == null || !selected.canApply(kind)) {
             return;
         }
+        // On another game's server the definitions hold the server's values (and the server decides the effects):
+        // the saved file is used once the player leaves, so both sides never disagree while playing.
+        if (minecraft.getConnection() != null && !minecraft.isLocalServer()) {
+            Vanilla.toast(title, Component.translatable("screen.jaams_weaponry_ex.apply.remote"), true);
+            return;
+        }
         LiveApply.Result result = LiveApply.apply(kind, selected.json, DefinitionFiles.parse(selected.startupJson));
         if (!result.applied()) {
             Vanilla.toast(title, Component.translatable("screen.jaams_weaponry_ex.apply.failed"), true);
@@ -368,6 +385,8 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
         appliedRestart = result.restart();
         drafts.forEach(Draft::restatus);
+        // The icons drawn from the textures are read again (a handle made grey, a texture of one's own...).
+        WeaponIcon.clear();
         rebuildWidgets();
     }
 
@@ -513,14 +532,14 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         draft.source = draft.id() + ".json";
         draft.dirty = true;
         drafts.add(draft);
-        search = "";
+        fileSearch = "";
         filter();
         select(draft);
     }
 
     private void filter() {
         shown.clear();
-        String needle = search.trim().toLowerCase(Locale.ROOT);
+        String needle = fileSearch.trim().toLowerCase(Locale.ROOT);
         for (Draft draft : drafts) {
             if (needle.isEmpty() || draft.name().toLowerCase(Locale.ROOT).contains(needle) || draft.id().contains(needle)) {
                 shown.add(draft);
@@ -560,7 +579,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         draft.source = draft.id() + ".json";
         draft.dirty = true;
         drafts.add(draft);
-        search = "";
+        fileSearch = "";
         filter();
         select(draft);
     }
@@ -570,7 +589,8 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             return;
         }
         Draft draft = selected;
-        if (draft.report(kind).count(TierIssue.Severity.ERROR) > 0) {
+        // Checked now (the shown check may be a moment behind the typing).
+        if (DefinitionFiles.validate(kind, draft.json).count(TierIssue.Severity.ERROR) > 0) {
             minecraft.setScreen(new ConfirmScreen(yes -> {
                 if (yes) {
                     write(draft);
@@ -585,6 +605,15 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     }
 
     private void write(Draft draft) {
+        writeFile(draft);
+        // What the game reads while it runs (colours, textures, names, effects...) is used right away: saving is
+        // enough to see it; what needs a restart is said in the status.
+        if (draft == selected && draft.canApply(kind)) {
+            applySelected();
+        }
+    }
+
+    private void writeFile(Draft draft) {
         String oldId = draft.origin == Origin.CONFIG ? draft.savedId : null;
         if (DefinitionFiles.save(kind, draft.json, oldId) == null) {
             // The result does not show on the screen: a toast.
@@ -726,6 +755,100 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
 
     private List<Row> rows() {
         List<Row> rows = new ArrayList<>();
+        rows.add(searchRow());
+        if (!search.isBlank()) {
+            rows.addAll(searchResults(search.trim().toLowerCase(Locale.ROOT)));
+            return rows;
+        }
+        rows.addAll(sectionRows());
+        return rows;
+    }
+
+    /** What is searched in every section's options (kept while the editor is open again). */
+    private static String search = "";
+    private boolean searchFocus;
+    @Nullable
+    private EditBox searchBox;
+
+    /** The search of the options: typed, the form lists the options of every section whose name has the text. */
+    private Row searchRow() {
+        return (x, y, w, h) -> {
+            EditBox box = new EditBox(font, x + 1, y + 1, w - 24, h - 2, Component.translatable("screen.jaams_weaponry_ex.search"));
+            box.setMaxLength(64);
+            box.setValue(search);
+            Vanilla.hint(box, Component.translatable("screen.jaams_weaponry_ex.search.hint").withStyle(ChatFormatting.DARK_GRAY));
+            box.setResponder(value -> {
+                if (!value.equals(search)) {
+                    search = value;
+                    searchFocus = true;
+                    formScroll = 0;
+                    minecraft.tell(this::rebuildWidgets);
+                }
+            });
+            addRenderableWidget(box);
+            searchBox = box;
+            addRenderableWidget(Button.builder(Component.literal("x"), b -> {
+                search = "";
+                searchFocus = false;
+                rebuildWidgets();
+            }).bounds(x + w - 20, y, 20, h).tooltip(Tooltip.create(Component.translatable("screen.jaams_weaponry_ex.search.clear")))
+                    .build()).active = !search.isEmpty();
+            if (searchFocus) {
+                setFocused(box);
+                box.setFocused(true);
+                box.moveCursorToEnd();
+            }
+        };
+    }
+
+    /** Every option of every section whose name (or path) has the text, under the name of its section. */
+    private List<Row> searchResults(String query) {
+        List<Row> out = new ArrayList<>();
+        Section shown = section;
+        try {
+            for (Section each : sections()) {
+                section = each;
+                List<Row> found = new ArrayList<>();
+                for (Row row : sectionRows()) {
+                    if (row instanceof PathRow pathRow) {
+                        String path = pathRow.path();
+                        String name = field(path).getString().toLowerCase(Locale.ROOT);
+                        if (name.contains(query) || path.toLowerCase(Locale.ROOT).contains(query)) {
+                            found.add(row);
+                        }
+                    }
+                }
+                if (!found.isEmpty()) {
+                    out.add(headingRow(Component.translatable("screen.jaams_weaponry_ex.section." + each.name().toLowerCase(Locale.ROOT)),
+                            null));
+                    out.addAll(found);
+                }
+            }
+        } finally {
+            section = shown;
+        }
+        if (out.isEmpty()) {
+            out.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.search.none"), 0x909090));
+        }
+        return out;
+    }
+
+    @Override
+    protected void searchShortcut() {
+        formScroll = 0;
+        searchFocus = true;
+        rebuildWidgets();
+    }
+
+    @Override
+    protected void saveShortcut() {
+        if (selected != null && selected.dirty) {
+            saveSelected();
+        }
+    }
+
+    private List<Row> sectionRows() {
+        List<Row> rows = new ArrayList<>();
         switch (section) {
             case GENERAL -> rows.addAll(generalRows());
             case STATS -> rows.addAll(statsRows());
@@ -772,6 +895,14 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         } else {
             rows.add(textRow("id", () -> selected.id(), value -> json().addProperty("id", value), this::freeId));
         }
+        if (baseTier()) {
+            TierDefinition def = definition();
+            if (!net.jaams.weaponry_ex.registry.BaseTiers.active()) {
+                rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.base_tier.no_mixins"), 0xFF5555));
+            } else if (def != null && !net.jaams.weaponry_ex.registry.BaseTiers.anyRegistered(def)) {
+                rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.base_tier.not_made"), 0xFFAA55));
+            }
+        }
         rows.add(text("display_name"));
         if (baseTier()) {
             String mode = DefinitionFiles.string(json(), "tier.left_out").trim();
@@ -782,21 +913,45 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         rows.add(toggleRow("enabled", () -> DefinitionFiles.bool(json(), "enabled", true),
                 value -> json().addProperty("enabled", value)));
         rows.addAll(ownRows(Section.GENERAL));
-        rows.add(colorRow());
-        if (hasHandle()) {
-            rows.add(optionalColorRow("properties.handle_color", "properties.handle_color"));
+        if (baseTier()) {
+            // The base mod's own textures, or this mod's look (colours, textures of one's own): the colours below only
+            // show when it is off, since they would change nothing.
+            rows.add(toggleRow("properties.original_look", this::originalLook, value -> {
+                DefinitionFiles.set(json(), "properties.original_look", new JsonPrimitive(value));
+                minecraft.tell(this::rebuildWidgets);
+            }));
+        }
+        if (!originalLook()) {
+            rows.add(colorRow());
+            if (hasHandle()) {
+                rows.add(optionalColorRow("properties.handle_color", "properties.handle_color"));
+            }
+            // A palette (Textures) colours by shade in place of these: said here, so a colour that seems not to work
+            // is explained.
+            boolean palette = !paletteAt("properties.palette").isEmpty() || !paletteAt("textures.weapons.*.palette").isEmpty();
+            boolean handlePalette = !paletteAt("properties.handle_palette").isEmpty()
+                    || !paletteAt("textures.weapons.*.handle_palette").isEmpty();
+            if (palette || handlePalette) {
+                rows.add(infoRow(() -> Component.translatable(palette && handlePalette ? "screen.jaams_weaponry_ex.palette.over_both"
+                        : palette ? "screen.jaams_weaponry_ex.palette.over_material" : "screen.jaams_weaponry_ex.palette.over_handle"),
+                        0xFFD060));
+            }
         }
         rows.add(headingRow("creative_tab"));
-        if (kind == Kind.TIER) {
+        if (kind == Kind.TIER && !baseTier()) {
+            // The kind of the two material items this mod makes (a tier of the original mod has that mod's own).
             rows.add(pick("tier.material_type", () -> EditorValues.MATERIAL_TYPES, PickerScreen.Icons.NONE));
         }
         rows.add(pick("tier.tab_insert_after", EditorValues::items, PickerScreen.Icons.ITEMS));
         rows.add(headingRow("tags"));
         rows.add(listRow("tags.tier"));
-        if (kind == Kind.TIER) {
+        if (kind == Kind.TIER && !baseTier()) {
             rows.add(listRow("tags.materials"));
             rows.add(bool("tags.tier_tag.enabled", true));
             rows.add(bool("tier.base_tags", true));
+        } else if (kind == Kind.TIER) {
+            // The original mod's weapons are always in its weapon tags (katanas, daggers...), the ones added too.
+            rows.add(bool("tags.tier_tag.enabled", true));
         }
         rows.addAll(conditionRows());
         return rows;
@@ -820,10 +975,11 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         if (kind == Kind.ITEM || target.equals("*")) {
             String type = DefinitionFiles.string(json(), "recipe.recipe_type").trim();
             String now = RECIPE_TYPES.contains(type) ? type : "none";
-            rows.add(cycleRow("recipe.recipe_type", RECIPE_TYPES, now, "screen.jaams_weaponry_ex.recipe_type.",
+            rows.add(cycleRow("recipe.recipe_type", RECIPE_TYPES, now, baseTier() ? "screen.jaams_weaponry_ex.recipe_type_base."
+                    : "screen.jaams_weaponry_ex.recipe_type.",
                     picked -> DefinitionFiles.set(json(), "recipe.recipe_type", new JsonPrimitive(picked))));
             rows.add(pick("recipe.base_material", EditorValues::items, PickerScreen.Icons.ITEMS));
-            if (kind == Kind.TIER) {
+            if (kind == Kind.TIER && !baseTier()) {
                 rows.add(pick("recipe.ingot_material", EditorValues::items, PickerScreen.Icons.ITEMS));
             }
             if (now.equals("smithing")) {
@@ -836,6 +992,19 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         WeaponSpec weapon = kind == Kind.ITEM ? fileWeapon() : WeaponSpec.byName(target);
         if (weapon != null) {
             ownRecipeRows(rows, weapon);
+        } else if (kind == Kind.TIER) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.recipe.pick_hint"), 0x909090));
+        }
+        // Weapons with a recipe of their own keep it whatever the recipe type: say so, and offer to drop them.
+        JsonElement own = DefinitionFiles.get(json(), "weapon_recipes");
+        int owned = own != null && own.isJsonObject() ? own.getAsJsonObject().size() : 0;
+        if (owned > 0 && (kind == Kind.TIER ? target.equals("*") : true)) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.recipe.owned", owned), 0xFFD060));
+            rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.recipe.owned.clear"), b -> {
+                DefinitionFiles.set(json(), "weapon_recipes", null);
+                changed();
+                rebuildWidgets();
+            }))));
         }
         return rows;
     }
@@ -851,20 +1020,36 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         if (kind == Kind.ITEM) {
             rows.add(headingRow("recipe.own"));
         }
-        rows.add(cycleRow("recipe.own_type", OWN_TYPES, now, "screen.jaams_weaponry_ex.own_recipe.", picked -> {
+        rows.add(cycleRow("recipe.own_type", OWN_TYPES, now, baseTier() ? "screen.jaams_weaponry_ex.own_recipe_base."
+                : "screen.jaams_weaponry_ex.own_recipe.", picked -> {
             if (picked.equals("default")) {
                 DefinitionFiles.set(json(), at, null);
                 pruneEmpty("weapon_recipes");
                 return;
             }
+            boolean had = DefinitionFiles.get(json(), at) != null;
+            // A recipe of its own starts from the one the weapon has now (as the preview shows it), so nothing is lost.
+            TierDefinition def = definition();
+            JsonObject previewRecipe = !had && def != null ? shownRecipe(def, weapon) : null;
+            JsonObject start = previewRecipe != null ? ownFrom(previewRecipe, weapon) : null;
             JsonObject recipe = DefinitionFiles.object(json(), at);
             recipe.addProperty("type", picked);
+            boolean startSmithing = start != null && "smithing".equals(DefinitionFiles.string(start, "type"));
             if ((picked.equals("shaped") || picked.equals("shapeless")) && !recipe.has("grid")) {
-                recipe.add("grid", defaultGrid(weapon));
+                recipe.add("grid", start != null && !startSmithing && start.has("grid") ? start.get("grid") : defaultGrid(weapon));
+                if (start != null && start.has("count")) {
+                    recipe.add("count", start.get("count"));
+                }
             }
             if (picked.equals("smithing") && !recipe.has("addition")) {
-                recipe.addProperty("template", "minecraft:netherite_upgrade_smithing_template");
-                recipe.addProperty("addition", "@raw");
+                if (startSmithing) {
+                    recipe.add("template", start.get("template"));
+                    recipe.add("base", start.get("base"));
+                    recipe.add("addition", start.get("addition"));
+                } else {
+                    recipe.addProperty("template", "minecraft:netherite_upgrade_smithing_template");
+                    recipe.addProperty("addition", "@raw");
+                }
             }
         }));
         if (now.equals("shaped") || now.equals("shapeless")) {
@@ -888,19 +1073,108 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         } else if (now.equals("smithing")) {
             rows.add(pick(at + ".template", EditorValues::items, PickerScreen.Icons.ITEMS));
             rows.add(pick(at + ".base", EditorValues::items, PickerScreen.Icons.ITEMS));
-            rows.add(pick(at + ".addition", () -> withTokens(EditorValues.items()), PickerScreen.Icons.ITEMS));
+            rows.add(pick(at + ".addition", () -> withTokens(EditorValues.items()), this::drawIngredient));
         }
     }
 
     /** A button cycling through values, each shown by its translation. */
     private Row cycleRow(String key, List<String> values, String now, String labels, java.util.function.Consumer<String> set) {
-        return (x, y, w, h) -> addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(
+        return pathed(key, (x, y, w, h) -> addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(
                 v -> Component.translatable(labels + v)).withValues(values).withInitialValue(now)
                 .create(x, y, w, h, field(key), (b, picked) -> {
                     set.accept(picked);
                     changed();
                     minecraft.tell(this::rebuildWidgets);
-                })).setTooltip(fieldHelp(key));
+                })).setTooltip(fieldHelp(key)));
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // The original of a file: what a right click resets a field to, and what changed fields are marked against
+    // --------------------------------------------------------------------------------------------
+
+    /** Values that are not reset (they say what the file is). */
+    private static final java.util.Set<String> NOT_RESET = java.util.Set.of("id", "base_mod", "base_namespace", "base_prefix",
+            "weapon", "example");
+
+    @Nullable
+    private JsonObject originalJson;
+    @Nullable
+    private String originalFor;
+    @Nullable
+    private static JsonObject defaultsJson;
+    private final Map<String, Boolean> differs = new java.util.HashMap<>();
+    private int differsRevision = -1;
+    @Nullable
+    private Draft differsDraft;
+
+    /** The mod's own version of the file (a file it ships), or null: only those are marked against. */
+    @Nullable
+    private JsonObject originalOf() {
+        if (selected == null) {
+            return null;
+        }
+        String id = selected.savedId != null ? selected.savedId : DefinitionFiles.string(json(), "id");
+        String key = kind + ":" + id;
+        if (!key.equals(originalFor)) {
+            originalFor = key;
+            originalJson = id.isBlank() ? null : DefinitionFiles.jarVersion(kind, id);
+        }
+        return originalJson;
+    }
+
+    private static JsonObject defaultsOf() {
+        if (defaultsJson == null) {
+            JsonObject made = DefinitionFiles.GSON.toJsonTree(new TierDefinition()).getAsJsonObject();
+            if (made.has("properties") && made.get("properties").isJsonObject()) {
+                made.getAsJsonObject("properties").remove("parsedColor");
+            }
+            defaultsJson = made;
+        }
+        return defaultsJson;
+    }
+
+    /** The value at a path, or the default when the file does not write it. */
+    @Nullable
+    private static JsonElement valueOrDefault(JsonObject root, String path) {
+        JsonElement value = DefinitionFiles.get(root, path);
+        return value != null && !value.isJsonNull() ? value : DefinitionFiles.get(defaultsOf(), path);
+    }
+
+    @Override
+    protected boolean differsFromOriginal(String path) {
+        if (selected == null) {
+            return false;
+        }
+        if (differsDraft != selected || differsRevision != selected.revision) {
+            differs.clear();
+            differsDraft = selected;
+            differsRevision = selected.revision;
+        }
+        return differs.computeIfAbsent(path, p -> {
+            JsonObject original = originalOf();
+            if (original == null || NOT_RESET.contains(p)) {
+                return false;
+            }
+            return !java.util.Objects.equals(valueOrDefault(json(), p), valueOrDefault(original, p));
+        });
+    }
+
+    @Override
+    protected boolean resetToOriginal(String path) {
+        if (selected == null || NOT_RESET.contains(path)) {
+            return false;
+        }
+        JsonObject original = originalOf();
+        JsonElement target = original != null ? DefinitionFiles.get(original, path) : null;
+        JsonElement now = DefinitionFiles.get(json(), path);
+        if (java.util.Objects.equals(now, target)) {
+            return false;
+        }
+        DefinitionFiles.set(json(), path, target == null || target.isJsonNull() ? null : target.deepCopy());
+        pruneTextures();
+        changed();
+        rebuildWidgets();
+        return true;
     }
 
     /** The material tokens first, then the items. */
@@ -962,7 +1236,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
                     WeaponSpec weapon = kind == Kind.ITEM ? fileWeapon() : WeaponSpec.byName(target());
                     Vanilla.entityBox(graphics, ax + 14, y, ax + 32, y + 18);
                     if (weapon != null) {
-                        WeaponIcon.weapon(graphics, weapon.name(), look(weapon.name()), ax + 15, y + 1, 1);
+                        drawWeapon(graphics, weapon.name(), ax + 15, y + 1, 1);
                     }
                 });
             }
@@ -993,34 +1267,25 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             return;
         }
         if (value.startsWith("@")) {
+            // The tier's own material: the raw one (an item or a tag), or its double or heavy item, drawn as it is.
             String material = DefinitionFiles.string(json(), "recipe.base_material").trim();
-            if (value.equals("@raw") && !material.isEmpty() && !material.startsWith("#")) {
-                PickerScreen.Icons.ITEMS.draw(graphics, material, x, y);
+            TierDefinition def = definition();
+            if (value.equals("@raw")) {
+                net.jaams.weaponry_ex.screen.IngredientIcon.draw(graphics, material.isEmpty() ? "minecraft:iron_ingot" : material,
+                        x, y);
+            } else if (def != null && def.hasMaterials()) {
+                WeaponIcon.material(graphics, def.getMaterialType().baseModelName(value.equals("@heavy")
+                        ? net.jaams.weaponry_ex.data.TierSection.Density.HEAVY : net.jaams.weaponry_ex.data.TierSection.Density.LIGHT),
+                        color(), def.textures == null ? null : def.textures.material(value.equals("@heavy")), x, y, 1);
             } else {
-                TierDefinition def = definition();
-                if (def != null && def.hasMaterials()) {
-                    WeaponIcon.material(graphics, def.getMaterialType().baseModelName(value.equals("@heavy")
-                            ? net.jaams.weaponry_ex.data.TierSection.Density.HEAVY : net.jaams.weaponry_ex.data.TierSection.Density.LIGHT),
-                            color(), def.textures == null ? null : def.textures.material(value.equals("@heavy")), x, y, 1);
-                }
-            }
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, 200);
-            graphics.drawString(font, value.equals("@raw") ? "M" : value.equals("@double") ? "2" : "H", x + 11, y + 9, 0xFFFF55, true);
-            graphics.pose().popPose();
-            return;
-        }
-        if (value.startsWith("#")) {
-            ResourceLocation tag = ResourceLocation.tryParse(value.substring(1));
-            if (tag != null) {
-                var items = BuiltInRegistries.ITEM.getTag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, tag));
-                if (items.isPresent() && items.get().size() > 0) {
-                    graphics.renderFakeItem(new ItemStack(items.get().get(0).value()), x, y);
-                }
+                ResourceLocation base = def == null ? null
+                        : net.jaams.weaponry_ex.registry.BaseTiers.materialItem(def, value.equals("@heavy") ? "heavy" : "double");
+                net.jaams.weaponry_ex.screen.IngredientIcon.draw(graphics, base != null ? base.toString()
+                        : material.isEmpty() ? "minecraft:iron_ingot" : material, x, y);
             }
             return;
         }
-        PickerScreen.Icons.ITEMS.draw(graphics, value, x, y);
+        net.jaams.weaponry_ex.screen.IngredientIcon.draw(graphics, value, x, y);
     }
 
     /** Whether the file is one of Jaam's Weaponry's own tiers ("diamond"...). */
@@ -1032,7 +1297,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     protected ResourceLocation baseItemId(WeaponSpec spec) {
         String namespace = DefinitionFiles.string(json(), "base_namespace").trim();
         String prefix = DefinitionFiles.string(json(), "base_prefix").trim();
-        return new ResourceLocation(namespace.isEmpty() ? net.jaams.weaponry_ex.JaamsWeaponryExMod.BASE_NAMESPACE : namespace,
+        return ResourceLocation.fromNamespaceAndPath(namespace.isEmpty() ? net.jaams.weaponry_ex.JaamsWeaponryExMod.BASE_NAMESPACE : namespace,
                 (prefix.isEmpty() ? selected.id() : prefix) + "_" + spec.registryName());
     }
 
@@ -1047,28 +1312,39 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
      */
     protected void drawWeapon(GuiGraphics graphics, String weapon, int x, int y, int scale) {
         WeaponSpec spec = WeaponSpec.byName(weapon);
-        if (originalLook() && spec != null) {
-            ResourceLocation id = baseItemId(spec);
-            if (BuiltInRegistries.ITEM.containsKey(id)) {
-                ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(id));
-                if (scale <= 1) {
-                    graphics.renderFakeItem(stack, x, y);
-                } else {
-                    graphics.pose().pushPose();
-                    graphics.pose().translate(x, y, 0);
-                    graphics.pose().scale(scale, scale, 1);
-                    graphics.renderFakeItem(stack, 0, 0);
-                    graphics.pose().popPose();
-                }
-                return;
-            }
+        if (originalLook() && WeaponIcon.original(graphics, definition(), spec, x, y, scale)) {
+            return;
         }
         WeaponIcon.weapon(graphics, weapon, look(weapon), x, y, scale);
     }
 
-    /** Whether the weapon(s) edited have a handle to colour (a single weapon whose texture has none does not). */
+    /**
+     * Whether the weapon(s) edited have a handle to colour: every weapon of a tier together does; one weapon picked, or
+     * a single weapon, only when its texture has a handle layer.
+     */
     protected boolean hasHandle() {
+        if (texturesPerWeapon() && !weaponTarget.equals("*")) {
+            WeaponSpec spec = WeaponSpec.byName(weaponTarget);
+            return spec == null || weaponHasHandle(spec);
+        }
         return true;
+    }
+
+    /** Whether a weapon's inventory texture has a handle layer with any pixel in it. */
+    protected static boolean weaponHasHandle(WeaponSpec spec) {
+        WeaponIcon.Pixels pixels = WeaponIcon.pixels(spec.name(), false);
+        if (pixels == null) {
+            return true;
+        }
+        if (pixels.handle() == null) {
+            return false;
+        }
+        for (int pixel : pixels.handle()) {
+            if ((pixel >>> 24) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether Epic Fight is there (its trail colour is only offered then). */
@@ -1110,6 +1386,11 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         targetHeading(rows, "stats");
         String target = target();
         boolean every = target.equals("*");
+        if (every || kind == Kind.ITEM) {
+            // The numbers worked out to put it among other tiers (the balance in the preview compares them).
+            rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.balance.fit"),
+                    b -> openFit(), Component.translatable("screen.jaams_weaponry_ex.balance.fit.tooltip")))));
+        }
         if (kind == Kind.TIER && every) {
             // The tier's numbers: every weapon takes them, plus what its kind adds.
             rows.add(integer("properties.durability", 1, 100000));
@@ -1252,6 +1533,10 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     private List<Row> conditionRows() {
         List<Row> rows = new ArrayList<>();
         rows.add(headingRow("conditions"));
+        rows.add(infoRow(this::conditionStatus, 0xFFC0C0C0));
+        if (baseTier()) {
+            rows.add(infoRow(this::originalCondition, 0xFF909090));
+        }
         objectList(rows, "conditions.mods", "mod", () -> {
             JsonObject entry = new JsonObject();
             entry.addProperty("modid", "minecraft");
@@ -1261,7 +1546,100 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             list.add(pick(at + ".modid", EditorValues::mods, PickerScreen.Icons.NONE));
             list.add(bool(at + ".required", true));
         });
+        // "One of these mods": a list of mod ids, any of which is enough.
+        rows.add(headingRow("conditions.any_mods"));
+        JsonElement any = DefinitionFiles.get(json(), "conditions.any_mods");
+        int count = any != null && any.isJsonArray() ? any.getAsJsonArray().size() : 0;
+        for (int i = 0; i < count; i++) {
+            rows.add(pick("conditions.any_mods." + i, EditorValues::mods, PickerScreen.Icons.NONE));
+        }
+        rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.list.add.mod"), b -> {
+            DefinitionFiles.array(json(), "conditions.any_mods").add("minecraft");
+            changed();
+            rebuildWidgets();
+        }), new Action(Component.translatable("screen.jaams_weaponry_ex.list.remove"), b -> {
+            JsonArray array = DefinitionFiles.array(json(), "conditions.any_mods");
+            if (!array.isEmpty()) {
+                array.remove(array.size() - 1);
+                if (array.isEmpty()) {
+                    DefinitionFiles.set(json(), "conditions.any_mods", null);
+                }
+                changed();
+                rebuildWidgets();
+            }
+        }))));
         return rows;
+    }
+
+    /** The conditions of the file being edited, as the game reads them. */
+    private net.jaams.weaponry_ex.data.Conditions draftConditions() {
+        JsonElement node = DefinitionFiles.get(json(), "conditions");
+        try {
+            net.jaams.weaponry_ex.data.Conditions read = node == null || !node.isJsonObject() ? null
+                    : DefinitionFiles.GSON.fromJson(node, net.jaams.weaponry_ex.data.Conditions.class);
+            return read != null ? read : new net.jaams.weaponry_ex.data.Conditions();
+        } catch (RuntimeException e) {
+            return new net.jaams.weaponry_ex.data.Conditions();
+        }
+    }
+
+    /** Whether the file is loaded with the mods installed now, and why not. */
+    private Component conditionStatus() {
+        List<String> unmet = draftConditions().unmet();
+        boolean base = baseTier();
+        if (!DefinitionFiles.bool(json(), "enabled", true)) {
+            return Component.translatable(base ? "screen.jaams_weaponry_ex.conditions.off_base"
+                    : "screen.jaams_weaponry_ex.conditions.off").withStyle(ChatFormatting.RED);
+        }
+        if (!unmet.isEmpty()) {
+            return Component.translatable(base ? "screen.jaams_weaponry_ex.conditions.unmet_base"
+                    : "screen.jaams_weaponry_ex.conditions.unmet", String.join(", ", unmet)).withStyle(ChatFormatting.GOLD);
+        }
+        return Component.translatable(base ? "screen.jaams_weaponry_ex.conditions.met_base"
+                : "screen.jaams_weaponry_ex.conditions.met").withStyle(ChatFormatting.GREEN);
+    }
+
+    /**
+     * For a tier of Jaam's Weaponry: the mods it registers the tier with (as the mod's own file of it says), and
+     * whether this mod registers it in their place now.
+     */
+    private Component originalCondition() {
+        JsonObject original = selected == null ? null : DefinitionFiles.jarVersion(kind, selected.savedId != null
+                ? selected.savedId : DefinitionFiles.string(json(), "id"));
+        List<String> needs = new ArrayList<>();
+        JsonElement written = DefinitionFiles.get(json(), "base_requires");
+        if (written == null && original != null) {
+            written = original.get("base_requires");
+        }
+        if (written != null && written.isJsonArray()) {
+            for (JsonElement entry : written.getAsJsonArray()) {
+                if (entry.isJsonPrimitive() && !entry.getAsString().isBlank()) {
+                    needs.add(entry.getAsString().trim());
+                }
+            }
+        }
+        if (needs.isEmpty() && original != null && original.has("conditions")) {
+            try {
+                net.jaams.weaponry_ex.data.Conditions read = DefinitionFiles.GSON.fromJson(original.get("conditions"),
+                        net.jaams.weaponry_ex.data.Conditions.class);
+                if (read != null && read.mods != null) {
+                    for (net.jaams.weaponry_ex.data.ModCondition mod : read.mods) {
+                        if (mod != null && mod.required && !mod.modId().isEmpty()) {
+                            needs.add(mod.modId());
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                // No original conditions to tell.
+            }
+        }
+        if (needs.isEmpty()) {
+            return Component.translatable("screen.jaams_weaponry_ex.conditions.original_always");
+        }
+        boolean missing = needs.stream().anyMatch(id -> !net.minecraftforge.fml.ModList.get().isLoaded(id));
+        boolean registers = DefinitionFiles.bool(json(), "enabled", true) && draftConditions().matches();
+        return Component.translatable(missing && registers ? "screen.jaams_weaponry_ex.conditions.original_forced"
+                : "screen.jaams_weaponry_ex.conditions.original_needs", String.join(", ", needs));
     }
 
     // --------------------------------------------------------------------------------------------
@@ -1417,8 +1795,23 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
 
     private Row colorRow() {
         String key = "properties.color";
-        return textRow(key, () -> DefinitionFiles.string(json(), key), value -> DefinitionFiles.set(json(), key,
-                new JsonPrimitive(value)), WeaponIcon::validColor, 20, colorTrail(key, false));
+        return textRow(key, () -> DefinitionFiles.string(json(), key), value -> {
+            DefinitionFiles.set(json(), key, new JsonPrimitive(value));
+            fileColorEdited(key);
+        }, WeaponIcon::validColor, 20, colorTrail(key, false));
+    }
+
+    /**
+     * A colour of the whole file changed in General: an older "every weapon" colour in Textures ("textures.weapons.*")
+     * would hide it, so it goes; General is the one place for the colours of every weapon.
+     */
+    private void fileColorEdited(String path) {
+        String leaf = path.equals("properties.color") ? "color" : path.equals("properties.handle_color") ? "handle_color" : null;
+        if (leaf == null || !texturesPerWeapon()) {
+            return;
+        }
+        DefinitionFiles.set(json(), "textures.weapons.*." + leaf, null);
+        pruneTextures();
     }
 
     /**
@@ -1430,6 +1823,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             Button open = addRenderableWidget(Button.builder(Component.empty(), b -> minecraft.setScreen(new ColorPickerScreen(this,
                     field(path), box.getValue(), optional, picked -> {
                         DefinitionFiles.set(json(), path, picked.isBlank() ? null : new JsonPrimitive(picked));
+                        fileColorEdited(path);
                         pruneTextures();
                         changed();
                     }))).bounds(x, y, 18, 18).tooltip(Tooltip.create(Component.translatable("screen.jaams_weaponry_ex.color.open")))
@@ -1531,67 +1925,97 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     private List<Row> textureRows() {
         List<Row> rows = new ArrayList<>();
         targetHeading(rows, "textures");
-        String target = texturesPerWeapon() ? weaponTarget : "*";
+        boolean perWeapon = texturesPerWeapon();
+        String target = perWeapon ? weaponTarget : "*";
+        boolean every = target.equals("*");
         String at = "textures.weapons." + target;
-        if (!target.equals("*")) {
-            // One weapon: its own colours, in place of the file's (General).
+        // The weapon the options are for: the one picked, or the single weapon of a weapon file (null: every weapon).
+        String weapon = every ? (perWeapon ? null : DefinitionFiles.string(json(), "weapon").trim()) : target;
+        WeaponSpec spec = weapon == null ? null : WeaponSpec.byName(weapon);
+
+        if (originalLook()) {
+            // The base mod's own textures are used as they are: nothing of this section changes them.
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.textures.original_on"), 0xFFD060));
+            rows.add(pick("properties.glint", () -> EditorValues.GLINTS, PickerScreen.Icons.NONE));
+            return rows;
+        }
+
+        if (!every) {
+            // One weapon of a tier: its own colours, in place of the file's (General).
             rows.add(optionalColorRow("textures.color", at + ".color"));
-            rows.add(optionalColorRow("textures.handle_color", at + ".handle_color"));
+            if (hasHandle()) {
+                rows.add(optionalColorRow("textures.handle_color", at + ".handle_color"));
+            }
             if (epicFight()) {
                 rows.add(optionalColorRow("textures.trail_color", at + ".trail_color"));
             }
             rows.add(triRow("weapon_stats.dyeable", "weapon_stats." + target + ".dyeable"));
         } else {
             // What every weapon of the file has: its glint, what glows, the trail of Epic Fight and dyeing.
-            if (baseTier()) {
-                rows.add(toggleRow("properties.original_look", () -> originalLook(), value -> {
-                    DefinitionFiles.set(json(), "properties.original_look", new JsonPrimitive(value));
-                    minecraft.tell(this::rebuildWidgets);
-                }));
-            }
             rows.add(pick("properties.glint", () -> EditorValues.GLINTS, PickerScreen.Icons.NONE));
             rows.add(pick("properties.emissive", () -> EditorValues.EMISSIVE, PickerScreen.Icons.NONE));
             if (epicFight()) {
                 rows.add(optionalColorRow("properties.trail_color", "properties.trail_color"));
             }
-            rows.add(bool("properties.dyeable", true));
-            rows.add(pick("properties.dye_layer", () -> EditorValues.DYE_LAYERS, PickerScreen.Icons.NONE));
+            boolean dyeable = DefinitionFiles.bool(json(), "properties.dyeable", true);
+            rows.add(toggleRow("properties.dyeable", () -> DefinitionFiles.bool(json(), "properties.dyeable", true), value -> {
+                DefinitionFiles.set(json(), "properties.dyeable", new JsonPrimitive(value));
+                minecraft.tell(this::rebuildWidgets);
+            }));
+            if (dyeable && hasHandle()) {
+                rows.add(pick("properties.dye_layer", () -> EditorValues.DYE_LAYERS, PickerScreen.Icons.NONE));
+            }
         }
+
         // Palettes: by shade in place of a plain colour, on the default textures.
         rows.add(headingRow("textures.palettes"));
-        rows.add(paletteRow("properties.palette", target.equals("*") ? "properties.palette" : at + ".palette"));
+        rows.add(paletteRow("properties.palette", every ? "properties.palette" : at + ".palette"));
         if (hasHandle()) {
-            rows.add(paletteRow("properties.handle_palette", target.equals("*") ? "properties.handle_palette"
-                    : at + ".handle_palette"));
+            rows.add(paletteRow("properties.handle_palette", every ? "properties.handle_palette" : at + ".handle_palette"));
         }
-        String weapon = target.equals("*") && !texturesPerWeapon() ? DefinitionFiles.string(json(), "weapon").trim() : target;
-        if (WeaponSpec.byName(weapon) != null) {
-            maskRows(rows, weapon, at);
-        }
-        rows.add(headingRow("textures.own"));
-        rows.add(texture("textures.icon", at + ".icon"));
-        rows.add(texture("textures.material", at + ".material"));
-        if (hasHandle()) {
-            rows.add(texture("textures.handle", at + ".handle"));
-        }
-        rows.add(triRow("textures.tint_material", at + ".tint_material"));
-        if (hasHandle()) {
-            rows.add(triRow("textures.tint_handle", at + ".tint_handle"));
-        }
-        rows.add(texture("textures.handheld", at + ".handheld"));
-        rows.add(texture("textures.handheld_material", at + ".handheld_material"));
-        if (hasHandle()) {
-            rows.add(texture("textures.handheld_handle", at + ".handheld_handle"));
-        }
-        rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.textures.clear"), b -> {
-            JsonElement weapons = DefinitionFiles.get(json(), "textures.weapons");
-            if (weapons != null && weapons.isJsonObject()) {
-                weapons.getAsJsonObject().remove(target);
-                changed();
-                rebuildWidgets();
+
+        if (spec != null) {
+            // What only makes sense for one weapon: its mask, and textures of one's own (drawn for its shape).
+            maskRows(rows, spec.name(), at);
+            rows.add(headingRow("textures.own"));
+            boolean icon = !DefinitionFiles.string(json(), at + ".icon").isBlank();
+            rows.add(texture("textures.icon", at + ".icon"));
+            if (!icon) {
+                rows.add(texture("textures.material", at + ".material"));
+                if (!DefinitionFiles.string(json(), at + ".material").isBlank()) {
+                    rows.add(triRow("textures.tint_material", at + ".tint_material"));
+                }
+                if (hasHandle()) {
+                    rows.add(texture("textures.handle", at + ".handle"));
+                    if (!DefinitionFiles.string(json(), at + ".handle").isBlank()) {
+                        rows.add(triRow("textures.tint_handle", at + ".tint_handle"));
+                    }
+                }
             }
-        }), new Action(Component.translatable("screen.jaams_weaponry_ex.textures.folder"), b -> openTexturesFolder()))));
-        if (kind == Kind.TIER && target.equals("*")) {
+            if (WeaponIcon.hasHandheld(spec.name())) {
+                boolean handheld = !DefinitionFiles.string(json(), at + ".handheld").isBlank();
+                rows.add(texture("textures.handheld", at + ".handheld"));
+                if (!handheld) {
+                    rows.add(texture("textures.handheld_material", at + ".handheld_material"));
+                    if (hasHandle()) {
+                        rows.add(texture("textures.handheld_handle", at + ".handheld_handle"));
+                    }
+                }
+            }
+            rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.textures.clear"), b -> {
+                JsonElement weapons = DefinitionFiles.get(json(), "textures.weapons");
+                if (weapons != null && weapons.isJsonObject()) {
+                    weapons.getAsJsonObject().remove(target);
+                    pruneTextures();
+                    changed();
+                    rebuildWidgets();
+                }
+            }), new Action(Component.translatable("screen.jaams_weaponry_ex.textures.folder"), b -> openTexturesFolder()))));
+        } else if (perWeapon) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.textures.pick_hint"), 0x909090));
+        }
+
+        if (kind == Kind.TIER && every && !baseTier()) {
             rows.add(headingRow("textures.materials"));
             rows.add(texture("textures.heavy_material", "textures.heavy_material"));
             rows.add(texture("textures.double_material", "textures.double_material"));
@@ -1605,18 +2029,32 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
 
     /** A colour that can be left empty (then the default is used), with its swatch. */
     private Row optionalColorRow(String key, String path) {
-        return textRow(key, () -> DefinitionFiles.string(json(), path), value -> setOrRemove(path, value),
-                WeaponIcon::validOptionalColor, 20, colorTrail(path, true));
+        return pathed(path, optionalColorBody(key, path));
+    }
+
+    private Row optionalColorBody(String key, String path) {
+        return textRow(key, () -> DefinitionFiles.string(json(), path), value -> {
+            setOrRemove(path, value);
+            fileColorEdited(path);
+        }, WeaponIcon::validOptionalColor, 20, colorTrail(path, true));
     }
 
     /** A texture: typed ("custom:frost_katana", "mymod:item/frost") or picked from the textures there are. */
     private Row texture(String key, String path) {
+        return pathed(path, textureBody(key, path));
+    }
+
+    private Row textureBody(String key, String path) {
         return pickRow(key, DefinitionEditorScreen::textureChoices, (graphics, value, x, y) -> WeaponIcon.texture(graphics, value, x, y),
                 () -> DefinitionFiles.string(json(), path), value -> setOrRemove(path, value));
     }
 
     /** A palette: its colours typed ("#2A1240, #6B3FA0, ..."), its gradient, and a list of ready ones and of items. */
     private Row paletteRow(String key, String path) {
+        return pathed(path, paletteBody(key, path));
+    }
+
+    private Row paletteBody(String key, String path) {
         java.util.function.Predicate<String> valid = text -> text.isBlank() || paletteOf(text) != null;
         return textRow(key, () -> {
             JsonElement value = DefinitionFiles.get(json(), path);
@@ -1642,6 +2080,20 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             presets.setPosition(x + 20, y);
             addRenderableWidget(presets);
         });
+    }
+
+    /** The colours of a palette written at a path (empty when there is none). */
+    private List<String> paletteAt(String path) {
+        JsonElement value = DefinitionFiles.get(json(), path);
+        List<String> out = new ArrayList<>();
+        if (value != null && value.isJsonArray()) {
+            value.getAsJsonArray().forEach(each -> {
+                if (each.isJsonPrimitive() && !each.getAsString().isBlank()) {
+                    out.add(each.getAsString());
+                }
+            });
+        }
+        return out.size() >= 2 ? out : List.of();
     }
 
     /** "#111, #888, #FFF" as colours (two to eight), or null. */
@@ -1761,7 +2213,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
 
     /** "Auto" (the default: tinted when the texture is the default one), on or off. */
     private Row triRow(String key, String path) {
-        return (x, y, w, h) -> {
+        return pathed(path, (x, y, w, h) -> {
             JsonElement value = DefinitionFiles.get(json(), path);
             int now = value == null || !value.isJsonPrimitive() ? 0 : value.getAsBoolean() ? 1 : 2;
             addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<Integer>builder(v -> Component.translatable(
@@ -1771,7 +2223,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
                         pruneTextures();
                         changed();
                     })).setTooltip(fieldHelp(key));
-        };
+        });
     }
 
     private void setOrRemove(String path, String value) {
@@ -1970,51 +2422,162 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
                     pruneEmpty("name_overrides");
                 }, value -> true));
             }
+            // And its own tooltip lines.
+            tooltipRows(rows, spec.name());
             return rows;
         }
+        if (texturesPerWeapon()) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.names.pick_hint"), 0x909090));
+        }
         rows.add(headingRow("translations"));
+        if (baseTier()) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.names.original"), 0x909090));
+        }
         JsonObject translations = DefinitionFiles.object(json(), "translations");
         for (String code : new ArrayList<>(translations.keySet())) {
             rows.add(textRow("lang:" + code, () -> DefinitionFiles.string(json(), "translations." + code),
                     value -> DefinitionFiles.object(json(), "translations").addProperty(code, value), value -> true));
         }
         rows.add(languageAdder());
-        rows.add(headingRow("tooltip.lines"));
-        JsonElement lines = DefinitionFiles.get(json(), "tooltip.lines");
-        int count = lines != null && lines.isJsonArray() ? lines.getAsJsonArray().size() : 0;
+        tooltipRows(rows, null);
+        return rows;
+    }
+
+    /** The language of the tooltip lines being edited ("" for the default lines). */
+    private static String tooltipLanguage = "";
+
+    /**
+     * The tooltip lines: of every weapon (a weapon file: of its weapon), or of the weapon picked (after those of every
+     * weapon, or in their place), in the default language or another one, with the colour they start in.
+     */
+    private void tooltipRows(List<Row> rows, @Nullable String weapon) {
+        String base = weapon == null ? "tooltip" : "tooltip.weapons." + weapon;
+        rows.add(headingRow(weapon == null ? Component.translatable("screen.jaams_weaponry_ex.tooltip.every")
+                : Component.translatable("screen.jaams_weaponry_ex.tooltip.weapon", EditorValues.weaponName(WeaponSpec.byName(weapon))),
+                Component.translatable("screen.jaams_weaponry_ex.tooltip.help")));
+        // The languages offered: the default lines, those written, the names' languages and the game's.
+        List<String> languages = new ArrayList<>();
+        languages.add("");
+        JsonElement written = DefinitionFiles.get(json(), base + ".translations");
+        if (written != null && written.isJsonObject()) {
+            languages.addAll(written.getAsJsonObject().keySet());
+        }
+        for (String code : DefinitionFiles.object(json(), "translations").keySet()) {
+            if (!languages.contains(code)) {
+                languages.add(code);
+            }
+        }
+        String game = minecraft.options.languageCode;
+        if (!game.equals("en_us") && !languages.contains(game)) {
+            languages.add(game);
+        }
+        if (!languages.contains(tooltipLanguage)) {
+            tooltipLanguage = "";
+        }
+        String language = tooltipLanguage;
+        rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.tooltip.language",
+                language.isEmpty() ? Component.translatable("screen.jaams_weaponry_ex.tooltip.language.default")
+                        : Component.literal(language)), b -> {
+                            tooltipLanguage = languages.get((languages.indexOf(language) + 1) % languages.size());
+                            rebuildWidgets();
+                        }))));
+        String at = language.isEmpty() ? base + ".lines" : base + ".translations." + language;
+        int count = tooltipList(at, false).size();
         for (int i = 0; i < count; i++) {
             int index = i;
-            rows.add(textRow("lang:" + (i + 1), () -> tooltipLines().size() > index ? tooltipLines().get(index).getAsString() : "",
-                    value -> {
-                        if (tooltipLines().size() > index) {
-                            tooltipLines().set(index, new JsonPrimitive(value));
-                        }
-                    }, value -> true));
+            rows.add(textRow("lang:" + (i + 1), () -> {
+                JsonArray list = tooltipList(at, false);
+                return list.size() > index && list.get(index).isJsonPrimitive() ? list.get(index).getAsString() : "";
+            }, value -> {
+                JsonArray list = tooltipList(at, true);
+                if (list.size() > index) {
+                    list.set(index, new JsonPrimitive(value));
+                }
+            }, value -> true));
         }
         rows.add(buttonsRow(List.of(new Action(Component.translatable("screen.jaams_weaponry_ex.line.add"), b -> {
-            tooltipLines().add("");
+            tooltipList(at, true).add("");
             changed();
             rebuildWidgets();
         }), new Action(Component.translatable("screen.jaams_weaponry_ex.line.remove"), b -> {
-            JsonArray array = tooltipLines();
-            if (!array.isEmpty()) {
-                array.remove(array.size() - 1);
+            JsonArray list = tooltipList(at, false);
+            if (!list.isEmpty()) {
+                list.remove(list.size() - 1);
+                if (list.isEmpty() && !language.isEmpty()) {
+                    // No lines of its own in that language: the default ones show there again.
+                    JsonElement byLanguage = DefinitionFiles.get(json(), base + ".translations");
+                    if (byLanguage != null && byLanguage.isJsonObject()) {
+                        byLanguage.getAsJsonObject().remove(language);
+                    }
+                }
                 changed();
                 rebuildWidgets();
             }
         }))));
-        return rows;
+        if (!language.isEmpty() && count == 0) {
+            rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.tooltip.language.none"), 0x909090));
+        }
+        if (weapon != null) {
+            rows.add(bool(base + ".replace", false));
+        } else {
+            rows.add(optionalColorRow("tooltip.color", "tooltip.color"));
+        }
+        // The codes a line may use, each drawn as it looks.
+        rows.add(infoRow(TOOLTIP_CODES, 0x909090));
+        rows.add(infoRow(() -> Component.translatable("screen.jaams_weaponry_ex.tooltip.placeholders"), 0x707070));
     }
 
-    private JsonArray tooltipLines() {
-        JsonObject tooltip = DefinitionFiles.object(json(), "tooltip");
-        JsonElement lines = tooltip.get("lines");
-        if (lines == null || !lines.isJsonArray()) {
-            JsonArray made = new JsonArray();
-            tooltip.add("lines", made);
-            return made;
+    /** "&a &b &c ... &l &o &n &m &r", each in its own colour or format. */
+    private static final java.util.function.Supplier<Component> TOOLTIP_CODES = () -> {
+        net.minecraft.network.chat.MutableComponent out = Component.empty();
+        for (ChatFormatting formatting : ChatFormatting.values()) {
+            if (formatting == ChatFormatting.OBFUSCATED) {
+                continue;
+            }
+            out.append(Component.literal("&" + formatting.getChar()).withStyle(formatting)).append(" ");
         }
-        return lines.getAsJsonArray();
+        return out;
+    };
+
+    /** A list of tooltip lines at a path (made when {@code create}; an empty one otherwise when it is not there). */
+    private JsonArray tooltipList(String path, boolean create) {
+        JsonElement value = DefinitionFiles.get(json(), path);
+        if (value != null && value.isJsonArray()) {
+            return value.getAsJsonArray();
+        }
+        if (!create) {
+            return new JsonArray();
+        }
+        JsonArray made = new JsonArray();
+        DefinitionFiles.set(json(), path, made);
+        return made;
+    }
+
+    /** The tooltip as the game will draw it (in the language being edited), under the weapon in the preview. */
+    private int renderTooltipPreview(GuiGraphics graphics, WeaponSpec spec, int x, int y, int width, int bottom) {
+        TierDefinition def = definition();
+        if (def == null || bottom - y < 24) {
+            return y;
+        }
+        graphics.fill(x, y - 3, x + width, y - 2, 0x30FFFFFF);
+        label(graphics, Component.translatable("screen.jaams_weaponry_ex.tooltip.preview").withStyle(ChatFormatting.GOLD), x, y, width);
+        y += 12;
+        List<Component> lines = new ArrayList<>();
+        lines.add(net.jaams.weaponry_ex.item.TierItemHooks.name(def, Component.literal(
+                EditorValues.weaponName(spec).getString())));
+        String language = tooltipLanguage.isEmpty() ? null : tooltipLanguage;
+        lines.addAll(net.jaams.weaponry_ex.tooltip.TierTooltip.lines(def, spec.name(), language));
+        List<net.minecraft.util.FormattedCharSequence> drawn = new ArrayList<>();
+        for (Component line : lines) {
+            drawn.addAll(font.split(line, Math.max(40, width - 8)));
+        }
+        int h = drawn.size() * 10 + 6;
+        graphics.fill(x, y, x + width, y + h, 0xF0100010);
+        graphics.renderOutline(x, y, width, h, 0x505000FF);
+        for (int i = 0; i < drawn.size(); i++) {
+            graphics.drawString(font, drawn.get(i), x + 4, y + 4 + i * 10, 0xFFFFFF, true);
+        }
+        return y + h + 4;
     }
 
     /** A language code typed and added ("pt_br"), with the display name as its first text. */
@@ -2069,6 +2632,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         renderFrame(graphics);
         renderList(graphics, mouseX, mouseY);
         slots.clear();
+        recipeCells.clear();
         hoveredSlot = null;
         detailBox = Rect.EMPTY;
         if (!preview.isEmpty()) {
@@ -2195,7 +2759,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         int errors = report.count(TierIssue.Severity.ERROR);
         int warnings = report.count(TierIssue.Severity.WARN);
         int skip = 0;
-        problemsButton.visible = errors + warnings > 0;
+        problemsButton.visible = errors + warnings > 0 && footer != null && footer.status().w() >= 30;
         if (problemsButton.visible) {
             Component text = errors > 0 ? Component.translatable("screen.jaams_weaponry_ex.errors", errors)
                     .withStyle(ChatFormatting.RED) : Component.translatable("screen.jaams_weaponry_ex.warnings", warnings)
@@ -2290,7 +2854,8 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         detailBox = new Rect(x, y, box, box);
         Vanilla.entityBox(graphics, x, y, x + box, y + box);
         if (inHand) {
-            if (!renderLoaded(graphics, spec, x + 1, y + 1, box - 2)) {
+            if (!renderLoaded(graphics, spec, x + 1, y + 1, box - 2)
+                    && !(originalLook() && WeaponIcon.originalHandheld(graphics, definition(), spec, x + 4, y + 4, 16 * scale))) {
                 WeaponIcon.handheld(graphics, spec.name(), look(spec.name()), x + 4, y + 4, 16 * scale);
             }
         } else {
@@ -2330,7 +2895,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
         ItemStack stack = new ItemStack(entry.weapons().get(index).get());
         // The scissor is in screen coordinates: the preview is drawn scrolled.
-        graphics.enableScissor(x, y - previewScroll(), x + size, y + size - previewScroll());
+        Vanilla.scissor(graphics, x, y, x + size, y + size);
         com.mojang.blaze3d.vertex.PoseStack pose = graphics.pose();
         pose.pushPose();
         pose.translate(x + size / 2.0F, y + size / 2.0F, 150.0F);
@@ -2353,6 +2918,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     protected int renderExtra(GuiGraphics graphics, WeaponSpec spec, int x, int y, int width, int bottom, int mouseX,
             int mouseY) {
         return section == Section.RECIPE ? renderRecipe(graphics, spec, x, y, width, bottom, mouseX, mouseY)
+                : section == Section.TEXT ? renderTooltipPreview(graphics, spec, x, y, width, bottom)
                 : renderBalance(graphics, spec, x, y, width, bottom, mouseX, mouseY);
     }
 
@@ -2452,7 +3018,7 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
             y += 9;
         }
         // "Fit to...": the tier's numbers put among these tiers.
-        if (y + 12 <= bottom && kind == Kind.TIER) {
+        if (y + 12 <= bottom) {
             fitChip = chip(graphics, Component.translatable("screen.jaams_weaponry_ex.balance.fit"), x + width, y + 4,
                     mouseX, mouseY, x);
             y += 15;
@@ -2475,6 +3041,12 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         sorted.removeIf(each -> Double.isNaN(value(each.stats(), measure)));
         sorted.sort((p, q) -> Double.compare(value(p.stats(), measure), value(q.stats(), measure)));
         List<ChoiceScreen.Choice> choices = new ArrayList<>();
+        // Between any two of them (picked one after the other), at a quarter, the middle or three quarters.
+        if (sorted.size() >= 2) {
+            choices.add(ChoiceScreen.Choice.of(Component.translatable("screen.jaams_weaponry_ex.fit.pick_two"),
+                    Component.translatable("screen.jaams_weaponry_ex.fit.pick_two.detail"), () -> minecraft.tell(
+                            () -> pickLow(spec, sorted))));
+        }
         for (int i = 0; i + 1 < sorted.size(); i++) {
             EditorValues.Compared low = sorted.get(i);
             EditorValues.Compared high = sorted.get(i + 1);
@@ -2494,6 +3066,38 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
         minecraft.setScreen(new ChoiceScreen(this, Component.translatable("screen.jaams_weaponry_ex.fit.title",
                 EditorValues.weaponName(spec)), choices));
+    }
+
+    /** The weaker of the two tiers to put the tier between. */
+    private void pickLow(WeaponSpec spec, List<EditorValues.Compared> sorted) {
+        List<ChoiceScreen.Choice> choices = new ArrayList<>();
+        for (int i = 0; i + 1 < sorted.size(); i++) {
+            EditorValues.Compared low = sorted.get(i);
+            int index = i;
+            choices.add(ChoiceScreen.Choice.of(low.name(), null, () -> minecraft.tell(
+                    () -> pickHigh(spec, sorted, index))).withColors(low.color()));
+        }
+        minecraft.setScreen(new ChoiceScreen(this, Component.translatable("screen.jaams_weaponry_ex.fit.low"), choices));
+    }
+
+    /** The stronger one, then where between them. */
+    private void pickHigh(WeaponSpec spec, List<EditorValues.Compared> sorted, int lowIndex) {
+        EditorValues.Compared low = sorted.get(lowIndex);
+        List<ChoiceScreen.Choice> choices = new ArrayList<>();
+        for (int i = lowIndex + 1; i < sorted.size(); i++) {
+            EditorValues.Compared high = sorted.get(i);
+            choices.add(ChoiceScreen.Choice.of(high.name(), null, () -> minecraft.tell(() -> {
+                List<ChoiceScreen.Choice> where = new ArrayList<>();
+                for (int percent : new int[] { 25, 50, 75 }) {
+                    where.add(fitChoice(Component.translatable("screen.jaams_weaponry_ex.fit.at", percent, low.name(), high.name()),
+                            EditorValues.between(low.stats(), high.stats(), percent / 100.0), spec)
+                            .withColors(low.color(), high.color()));
+                }
+                minecraft.setScreen(new ChoiceScreen(this, Component.translatable("screen.jaams_weaponry_ex.fit.where",
+                        low.name(), high.name()), where));
+            })).withColors(high.color()));
+        }
+        minecraft.setScreen(new ChoiceScreen(this, Component.translatable("screen.jaams_weaponry_ex.fit.high", low.name()), choices));
     }
 
     private ChoiceScreen.Choice fitChoice(Component label, EditorValues.Stats target, WeaponSpec spec) {
@@ -2544,17 +3148,129 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
     /** The recipe made for the weapon (crafting or smithing), with the real items; the result in the tier's look. */
     @Nullable
     private String recipeKey;
+    private long recipeAt;
     @Nullable
     private JsonObject recipeShown;
+
+    /** A slot of the recipe in the preview: a click changes it (the weapon gets a recipe of its own then). */
+    private record RecipeCell(Rect rect, WeaponSpec spec, String slot) {
+    }
+
+    private final List<RecipeCell> recipeCells = new ArrayList<>();
 
     private int renderRecipe(GuiGraphics graphics, WeaponSpec spec, int x, int y, int width, int bottom, int mouseX, int mouseY) {
         TierDefinition def = definition();
         if (def == null || bottom - y < 30) {
             return y;
         }
+        graphics.fill(x, y - 3, x + width, y - 2, 0x30FFFFFF);
+        String at = "weapon_recipes." + spec.name();
+        String ownType = ownRecipeType(spec);
+        if (ownType != null) {
+            // The weapon's own recipe: drawn from the file as it is written (the material tokens with their marks).
+            if (ownType.equals("none")) {
+                label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.own_none").withStyle(ChatFormatting.GRAY),
+                        x, y, width);
+                return y + 12;
+            }
+            boolean smithing = ownType.equals("smithing");
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.own_title", EditorValues.weaponName(spec),
+                    Component.translatable(smithing ? "screen.jaams_weaponry_ex.recipe.smithing"
+                            : "screen.jaams_weaponry_ex.recipe.crafting")).withStyle(ChatFormatting.GOLD), x, y, width);
+            y += 11;
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.own_note").withStyle(ChatFormatting.YELLOW),
+                    x, y, width);
+            y += 11;
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.click").withStyle(ChatFormatting.DARK_GRAY),
+                    x, y, width);
+            y += 12;
+            if (smithing) {
+                String[] slots = { "template", "base", "addition" };
+                for (int i = 0; i < 3; i++) {
+                    String value = DefinitionFiles.string(json(), at + "." + slots[i]);
+                    valueSlot(graphics, value, spec, slots[i], x + i * 18, y, mouseX, mouseY);
+                }
+                resultSlot(graphics, spec, x + 3 * 18 + 6, y + 9 - 9, 1);
+                return y + 18 + 4;
+            }
+            for (int i = 0; i < 9; i++) {
+                valueSlot(graphics, gridCell(at, i), spec, String.valueOf(i), x + (i % 3) * 18, y + (i / 3) * 18, mouseX, mouseY);
+            }
+            int count = (int) DefinitionFiles.number(json(), at + ".count", 1);
+            resultSlot(graphics, spec, x + 3 * 18 + 6, y + 18, count);
+            return y + 3 * 18 + 4;
+        }
+
+        // The recipe the weapon has now: the one the file's recipe type makes, or the original mod's own.
+        JsonObject recipe = shownRecipe(def, spec);
+        if (recipe == null) {
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.none").withStyle(ChatFormatting.GRAY), x, y, width);
+            y += 11;
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.click_new").withStyle(ChatFormatting.DARK_GRAY),
+                    x, y, width);
+            y += 12;
+            for (int i = 0; i < 9; i++) {
+                valueSlot(graphics, "", spec, String.valueOf(i), x + (i % 3) * 18, y + (i / 3) * 18, mouseX, mouseY);
+            }
+            resultSlot(graphics, spec, x + 3 * 18 + 6, y + 18, 1);
+            return y + 3 * 18 + 4;
+        }
+        String type = DefinitionFiles.string(recipe, "type");
+        boolean smithing = type.contains("smithing");
+        label(graphics, Component.translatable(smithing ? "screen.jaams_weaponry_ex.recipe.smithing"
+                : "screen.jaams_weaponry_ex.recipe.crafting").withStyle(ChatFormatting.GOLD), x, y, width);
+        y += 11;
+        if (recipeFromWorld) {
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.from_world").withStyle(ChatFormatting.AQUA),
+                    x, y, width);
+            y += 11;
+        }
+        if (!smithing && "smithing".equals(DefinitionFiles.string(json(), "recipe.recipe_type").trim())) {
+            // Asked for an upgrade, but what it needs is missing: it is made at a table (as the game will).
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.smithing_fallback").withStyle(ChatFormatting.YELLOW),
+                    x, y, width);
+            y += 11;
+        }
+        if (smithing && recipe.has("smithing_table")) {
+            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.table",
+                    DefinitionFiles.string(recipe, "smithing_table")).withStyle(ChatFormatting.GRAY), x, y, width);
+            y += 11;
+        }
+        label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.click_own").withStyle(ChatFormatting.DARK_GRAY),
+                x, y, width);
+        y += 12;
+        if (smithing) {
+            String[] slots = { "template", "base", "addition" };
+            for (int i = 0; i < 3; i++) {
+                ingredientSlot(graphics, recipe.get(slots[i]), spec, slots[i], x + i * 18, y, mouseX, mouseY);
+            }
+            resultSlot(graphics, spec, x + 3 * 18 + 6, y, 1);
+            return y + 18 + 4;
+        }
+        List<JsonElement> inputs = craftingCells(recipe);
+        for (int i = 0; i < 9; i++) {
+            ingredientSlot(graphics, inputs.get(i), spec, String.valueOf(i), x + (i % 3) * 18, y + (i / 3) * 18, mouseX, mouseY);
+        }
+        int count = recipe.has("result") && recipe.get("result").isJsonObject()
+                ? (int) DefinitionFiles.number(recipe.getAsJsonObject("result"), "count", 1) : 1;
+        resultSlot(graphics, spec, x + 3 * 18 + 6, y + 18, count);
+        return y + 3 * 18 + 4;
+    }
+
+    /**
+     * The recipe a weapon has now, as the game will have it: the one this mod makes for it from the file's recipe type,
+     * or, for a tier of the original mod whose recipes are that mod's own (recipe type "none"), that mod's recipe file.
+     * Worked out again when the file changes, at most a few times a second while typing.
+     */
+    @Nullable
+    private JsonObject shownRecipe(TierDefinition def, WeaponSpec spec) {
         String key = selected.revision + "|" + System.identityHashCode(selected) + "|" + spec.name();
-        if (!key.equals(recipeKey)) {
+        String same = System.identityHashCode(selected) + "|" + spec.name();
+        long now = net.minecraft.Util.getMillis();
+        boolean stale = recipeKey != null && recipeKey.endsWith("|" + same) && now - recipeAt < RECHECK_MS;
+        if (!key.equals(recipeKey) && !stale) {
             recipeKey = key;
+            recipeAt = now;
             TierDefinition source = def;
             if (kind == Kind.ITEM) {
                 // A single weapon file is pinned to its weapon (no materials), as the loader does.
@@ -2564,89 +3280,429 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
                     source.pinWeapon(pinned);
                 }
             }
-            recipeShown = net.jaams.weaponry_ex.pack.RecipeFactory.preview(source, spec.name());
+            // In a world, with nothing unsaved: the recipe the world really has (a datapack or KubeJS may have
+            // changed it). Otherwise the one made from the file as it is being edited.
+            JsonObject made = !selected.dirty ? worldRecipe(def, spec) : null;
+            recipeFromWorld = made != null;
+            if (made == null) {
+                made = net.jaams.weaponry_ex.pack.RecipeFactory.preview(source, spec.name());
+            }
+            if (made == null && def.base_mod) {
+                made = originalRecipe(def, spec);
+            }
+            recipeShown = made;
         }
-        graphics.fill(x, y - 3, x + width, y - 2, 0x30FFFFFF);
-        JsonObject recipe = recipeShown;
-        if (recipe == null) {
-            label(graphics, Component.translatable("screen.jaams_weaponry_ex.recipe.none").withStyle(ChatFormatting.GRAY), x, y, width);
-            return y + 12;
+        return recipeShown;
+    }
+
+    /** Whether the recipe shown is the world's own. */
+    private boolean recipeFromWorld;
+
+    /**
+     * The recipe the world being played has for the weapon, written as a recipe file (shaped, shapeless or smithing),
+     * or null outside a world or when it has none.
+     */
+    @Nullable
+    private JsonObject worldRecipe(TierDefinition def, WeaponSpec spec) {
+        net.minecraft.client.multiplayer.ClientLevel level = minecraft.level;
+        if (level == null) {
+            return null;
         }
-        String type = DefinitionFiles.string(recipe, "type");
-        boolean smithing = type.contains("smithing");
-        label(graphics, Component.translatable(smithing ? "screen.jaams_weaponry_ex.recipe.smithing"
-                : "screen.jaams_weaponry_ex.recipe.crafting").withStyle(ChatFormatting.GOLD), x, y, width);
-        y += 12;
-        List<JsonElement> inputs = new ArrayList<>();
-        int columns;
-        if (smithing) {
-            inputs.add(recipe.get("template"));
-            inputs.add(recipe.get("base"));
-            inputs.add(recipe.get("addition"));
-            columns = 3;
-        } else {
-            JsonArray pattern = recipe.getAsJsonArray("pattern");
-            JsonObject keys = recipe.getAsJsonObject("key");
-            columns = 3;
-            for (int row = 0; row < 3; row++) {
-                String line = pattern != null && row < pattern.size() ? pattern.get(row).getAsString() : "";
-                for (int column = 0; column < 3; column++) {
-                    char symbol = column < line.length() ? line.charAt(column) : ' ';
-                    inputs.add(symbol == ' ' || keys == null ? null : keys.get(String.valueOf(symbol)));
+        ResourceLocation id = ResourceLocation.tryParse(net.jaams.weaponry_ex.registry.TieredItems.itemId(def, spec.registryName()));
+        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
+            return null;
+        }
+        net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.get(id);
+        net.minecraft.world.item.crafting.Recipe<?> found = null;
+        for (net.minecraft.world.item.crafting.Recipe<?> recipe : level.getRecipeManager().getRecipes()) {
+            ItemStack result;
+            try {
+                result = recipe.getResultItem(level.registryAccess());
+            } catch (RuntimeException e) {
+                continue;
+            }
+            if (!result.isEmpty() && result.getItem() == item) {
+                // A crafting recipe first (what a player makes it with), else a smithing one.
+                if (found == null || found instanceof net.minecraft.world.item.crafting.SmithingRecipe
+                        && !(recipe instanceof net.minecraft.world.item.crafting.SmithingRecipe)) {
+                    found = recipe;
                 }
             }
         }
-        int rows = (inputs.size() + columns - 1) / columns;
-        for (int i = 0; i < inputs.size(); i++) {
-            int sx = x + (i % columns) * 18;
-            int sy = y + (i / columns) * 18;
-            ingredientSlot(graphics, inputs.get(i), sx, sy, mouseX, mouseY);
-        }
-        int arrowX = x + columns * 18 + 6;
-        int middle = y + rows * 18 / 2 - 4;
-        graphics.drawString(font, "→", arrowX, middle, 0xC0C0C0, false);
-        int rx = arrowX + 14;
-        int ry = middle - 5;
-        Vanilla.entityBox(graphics, rx, ry, rx + 18, ry + 18);
-        graphics.fill(rx + 1, ry + 1, rx + 17, ry + 17, 0xFF8B8B8B);
-        WeaponIcon.weapon(graphics, spec.name(), look(spec.name()), rx + 1, ry + 1, 1);
-        return y + rows * 18 + 4;
+        return found == null ? null : recipeJson(found, level.registryAccess());
     }
 
-    private void ingredientSlot(GuiGraphics graphics, @Nullable JsonElement ingredient, int x, int y, int mouseX, int mouseY) {
+    /** A recipe of the world written as a recipe file, for the preview. */
+    @Nullable
+    private static JsonObject recipeJson(net.minecraft.world.item.crafting.Recipe<?> recipe,
+            net.minecraft.core.RegistryAccess access) {
+        JsonObject json = new JsonObject();
+        JsonObject result = new JsonObject();
+        ItemStack stack = recipe.getResultItem(access);
+        result.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        if (stack.getCount() > 1) {
+            result.addProperty("count", stack.getCount());
+        }
+        json.add("result", result);
+        if (recipe instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped) {
+            json.addProperty("type", "minecraft:crafting_shaped");
+            JsonArray pattern = new JsonArray();
+            JsonObject key = new JsonObject();
+            List<net.minecraft.world.item.crafting.Ingredient> ingredients = shaped.getIngredients();
+            char next = 'a';
+            for (int row = 0; row < shaped.getHeight(); row++) {
+                StringBuilder line = new StringBuilder();
+                for (int column = 0; column < shaped.getWidth(); column++) {
+                    net.minecraft.world.item.crafting.Ingredient ingredient = ingredients.get(row * shaped.getWidth() + column);
+                    if (ingredient.isEmpty()) {
+                        line.append(' ');
+                    } else {
+                        key.add(String.valueOf(next), ingredient.toJson());
+                        line.append(next++);
+                    }
+                }
+                pattern.add(line.toString());
+            }
+            json.add("pattern", pattern);
+            json.add("key", key);
+            return json;
+        }
+        if (recipe instanceof net.minecraft.world.item.crafting.SmithingRecipe) {
+            // Its three slots (the game keeps them in this order: template, base, addition).
+            json.addProperty("type", "minecraft:smithing_transform");
+            String[] slots = { "template", "base", "addition" };
+            int index = 0;
+            for (java.lang.reflect.Field field : recipe.getClass().getDeclaredFields()) {
+                if (index < 3 && field.getType() == net.minecraft.world.item.crafting.Ingredient.class) {
+                    try {
+                        field.setAccessible(true);
+                        json.add(slots[index++], ((net.minecraft.world.item.crafting.Ingredient) field.get(recipe)).toJson());
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        return null;
+                    }
+                }
+            }
+            return index == 3 ? json : null;
+        }
+        // Shapeless (or another crafting recipe that lists its ingredients).
+        List<net.minecraft.world.item.crafting.Ingredient> ingredients = recipe.getIngredients();
+        if (ingredients.isEmpty()) {
+            return null;
+        }
+        json.addProperty("type", "minecraft:crafting_shapeless");
+        JsonArray list = new JsonArray();
+        for (net.minecraft.world.item.crafting.Ingredient ingredient : ingredients) {
+            list.add(ingredient.toJson());
+        }
+        json.add("ingredients", list);
+        return json;
+    }
+
+    /** The original mod's recipe file of one of its weapons ("<name>_recipe.json", else its "_alt"), or null. */
+    @Nullable
+    private static JsonObject originalRecipe(TierDefinition def, WeaponSpec spec) {
+        String namespace = def.baseNamespace();
+        String name = def.baseName(spec.registryName());
+        String cacheKey = namespace + ":" + name;
+        if (ORIGINAL_RECIPES.containsKey(cacheKey)) {
+            return ORIGINAL_RECIPES.get(cacheKey);
+        }
+        JsonObject found = null;
+        try {
+            var info = net.minecraftforge.fml.ModList.get().getModFileById(namespace);
+            if (info != null) {
+                for (String file : List.of(name + "_recipe.json", name + "_recipe_alt.json")) {
+                    java.nio.file.Path path = info.getFile().findResource("data", namespace, "recipes", file);
+                    if (path != null && java.nio.file.Files.isRegularFile(path)) {
+                        String text = java.nio.file.Files.readString(path, java.nio.charset.StandardCharsets.UTF_8);
+                        found = DefinitionFiles.parse(text.startsWith("\uFEFF") ? text.substring(1) : text);
+                        if (found != null) {
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            net.jaams.weaponry_ex.JaamsWeaponryExMod.LOGGER.debug("Could not read the recipe of {}", cacheKey, e);
+        }
+        ORIGINAL_RECIPES.put(cacheKey, found);
+        return found;
+    }
+
+    private static final Map<String, JsonObject> ORIGINAL_RECIPES = new java.util.HashMap<>();
+
+    /** The nine cells of a crafting recipe (shaped: as its pattern lays them out; shapeless: in order). */
+    private static List<JsonElement> craftingCells(JsonObject recipe) {
+        List<JsonElement> cells = new ArrayList<>(java.util.Collections.nCopies(9, (JsonElement) null));
+        if (recipe.has("ingredients") && recipe.get("ingredients").isJsonArray()) {
+            JsonArray ingredients = recipe.getAsJsonArray("ingredients");
+            for (int i = 0; i < ingredients.size() && i < 9; i++) {
+                cells.set(i, ingredients.get(i));
+            }
+            return cells;
+        }
+        JsonArray pattern = recipe.has("pattern") && recipe.get("pattern").isJsonArray() ? recipe.getAsJsonArray("pattern") : null;
+        JsonObject keys = recipe.has("key") && recipe.get("key").isJsonObject() ? recipe.getAsJsonObject("key") : null;
+        for (int row = 0; row < 3; row++) {
+            String line = pattern != null && row < pattern.size() ? pattern.get(row).getAsString() : "";
+            for (int column = 0; column < 3; column++) {
+                char symbol = column < line.length() ? line.charAt(column) : ' ';
+                cells.set(row * 3 + column, symbol == ' ' || keys == null ? null : keys.get(String.valueOf(symbol)));
+            }
+        }
+        return cells;
+    }
+
+    /** The type of the weapon's own recipe ("shaped", "shapeless", "smithing", "none"), or null when it has none. */
+    @Nullable
+    private String ownRecipeType(WeaponSpec spec) {
+        String at = "weapon_recipes." + spec.name();
+        JsonElement own = DefinitionFiles.get(json(), at);
+        if (own == null || !own.isJsonObject()) {
+            return null;
+        }
+        String type = DefinitionFiles.string(json(), at + ".type").trim();
+        return OWN_TYPES.contains(type) && !type.equals("default") ? type : "shaped";
+    }
+
+    /** The result: the weapon in its look, and how many when more than one. */
+    private void resultSlot(GuiGraphics graphics, WeaponSpec spec, int x, int y, int count) {
+        graphics.drawString(font, "\u2192", x, y + 5, 0xC0C0C0, false);
+        int rx = x + 12;
+        Vanilla.entityBox(graphics, rx, y, rx + 18, y + 18);
+        graphics.fill(rx + 1, y + 1, rx + 17, y + 17, 0xFF8B8B8B);
+        drawWeapon(graphics, spec.name(), rx + 1, y + 1, 1);
+        if (count > 1) {
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, 200);
+            String text = String.valueOf(count);
+            graphics.drawString(font, text, rx + 18 - font.width(text), y + 10, 0xFFFFFF, true);
+            graphics.pose().popPose();
+        }
+    }
+
+    /** A slot of the weapon's own recipe, as written in the file. */
+    private void valueSlot(GuiGraphics graphics, String value, WeaponSpec spec, String slot, int x, int y, int mouseX, int mouseY) {
         Vanilla.entityBox(graphics, x, y, x + 18, y + 18);
         graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF8B8B8B);
-        if (ingredient == null || !ingredient.isJsonObject()) {
-            return;
-        }
-        JsonObject object = ingredient.getAsJsonObject();
-        ItemStack stack = ItemStack.EMPTY;
-        String shown;
-        if (object.has("item")) {
-            shown = object.get("item").getAsString();
-            ResourceLocation id = ResourceLocation.tryParse(shown);
-            if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
-                stack = new ItemStack(BuiltInRegistries.ITEM.get(id));
-            }
-        } else {
-            shown = "#" + DefinitionFiles.string(object, "tag");
-            ResourceLocation tag = ResourceLocation.tryParse(DefinitionFiles.string(object, "tag"));
-            if (tag != null) {
-                // The first item of the tag, while the tags are known (in a world).
-                stack = BuiltInRegistries.ITEM.getTag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, tag))
-                        .flatMap(set -> set.stream().findFirst()).map(holder -> new ItemStack(holder.value())).orElse(ItemStack.EMPTY);
-            }
-        }
-        if (stack.isEmpty()) {
-            graphics.drawString(font, "#", x + 6, y + 5, 0x404040, false);
-        } else {
-            graphics.renderFakeItem(stack, x + 1, y + 1);
-        }
+        drawValue(graphics, value, x + 1, y + 1);
+        recipeCells.add(new RecipeCell(new Rect(x, y, 18, 18), spec, slot));
         if (mouseX >= x && mouseX < x + 18 && mouseY >= y && mouseY < y + 18) {
             graphics.fill(x + 1, y + 1, x + 17, y + 17, 0x80FFFFFF);
-            recipeTooltip = stack.isEmpty() ? Component.literal(shown) : stack.getHoverName().copy()
-                    .append(Component.literal("\n" + shown).withStyle(ChatFormatting.DARK_GRAY));
+            recipeTooltip = valueName(value).copy().append(Component.literal("\n")).append(Component.translatable(
+                    "screen.jaams_weaponry_ex.recipe.cell.tooltip").withStyle(ChatFormatting.DARK_GRAY));
         }
+    }
+
+    /** An ingredient as the recipe has it ({"item"}, {"tag"} or a list of them). */
+    private void ingredientSlot(GuiGraphics graphics, @Nullable JsonElement ingredient, WeaponSpec spec, String slot, int x, int y,
+            int mouseX, int mouseY) {
+        valueSlot(graphics, valueOf(ingredient), spec, slot, x, y, mouseX, mouseY);
+    }
+
+    /** An ingredient written as a cell is: "a:item", "#a:tag", or "" (a list: its first entry). */
+    private static String valueOf(@Nullable JsonElement ingredient) {
+        if (ingredient == null || ingredient.isJsonNull()) {
+            return "";
+        }
+        if (ingredient.isJsonArray()) {
+            return ingredient.getAsJsonArray().isEmpty() ? "" : valueOf(ingredient.getAsJsonArray().get(0));
+        }
+        if (!ingredient.isJsonObject()) {
+            return "";
+        }
+        JsonObject object = ingredient.getAsJsonObject();
+        if (object.has("item")) {
+            return object.get("item").getAsString();
+        }
+        return object.has("tag") ? "#" + object.get("tag").getAsString() : "";
+    }
+
+    /** The name of what a cell holds, for its tooltip. */
+    private Component valueName(String value) {
+        if (value == null || value.isBlank()) {
+            return Component.translatable("screen.jaams_weaponry_ex.recipe.cell.empty").withStyle(ChatFormatting.GRAY);
+        }
+        if (value.startsWith("@")) {
+            return Component.translatable("screen.jaams_weaponry_ex.token." + value.substring(1));
+        }
+        if (value.startsWith("#")) {
+            ResourceLocation tag = ResourceLocation.tryParse(value.substring(1));
+            if (tag != null) {
+                return net.jaams.weaponry_ex.screen.IngredientIcon.tagName(tag);
+            }
+        } else {
+            ResourceLocation id = ResourceLocation.tryParse(value);
+            if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
+                return new ItemStack(BuiltInRegistries.ITEM.get(id)).getHoverName().copy()
+                        .append(Component.literal("\n" + value).withStyle(ChatFormatting.DARK_GRAY));
+            }
+            if (id != null && weaponOf(id.getPath()) == null) {
+                return Component.literal(value).append(Component.literal("\n")).append(Component.translatable(
+                        "screen.jaams_weaponry_ex.ingredient.missing").withStyle(ChatFormatting.RED));
+            }
+        }
+        return Component.literal(value);
+    }
+
+    /**
+     * What a cell holds: an item, a tag's first item, a material token, or a weapon that is not registered yet (a
+     * weapon of this mod made after a restart): drawn from its textures.
+     */
+    private void drawValue(GuiGraphics graphics, String value, int x, int y) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        if (!value.startsWith("@") && !value.startsWith("#")) {
+            ResourceLocation id = ResourceLocation.tryParse(value);
+            if (id != null && !BuiltInRegistries.ITEM.containsKey(id)) {
+                WeaponSpec weapon = weaponOf(id.getPath());
+                if (weapon != null) {
+                    WeaponIcon.weapon(graphics, weapon.name(), 0xFFB0B0B0, x, y, 1);
+                } else {
+                    net.jaams.weaponry_ex.screen.IngredientIcon.draw(graphics, value, x, y);
+                }
+                return;
+            }
+        }
+        drawIngredient(graphics, value, x, y);
+    }
+
+    /** The kind of weapon an item name ends with ("iron_katana": the katana); null for anything else. */
+    @Nullable
+    private static WeaponSpec weaponOf(String path) {
+        WeaponSpec best = null;
+        for (WeaponSpec spec : WeaponSpec.WEAPONS) {
+            if ((path.equals(spec.registryName()) || path.endsWith("_" + spec.registryName()))
+                    && (best == null || spec.registryName().length() > best.registryName().length())) {
+                best = spec;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * A click on a slot of the recipe: the weapon gets a recipe of its own when it had none (a copy of the one it had,
+     * so only the slot clicked changes), then the slot is picked (a right click empties it).
+     */
+    private boolean clickRecipe(double mouseX, double mouseY, int button) {
+        for (RecipeCell cell : recipeCells) {
+            if (!cell.rect().contains(mouseX, mouseY)) {
+                continue;
+            }
+            WeaponSpec spec = cell.spec();
+            String at = "weapon_recipes." + spec.name();
+            if (ownRecipeType(spec) == null) {
+                JsonObject own = ownFrom(recipeShown, spec);
+                DefinitionFiles.set(json(), at, own);
+            }
+            boolean smithingSlot = cell.slot().equals("template") || cell.slot().equals("base") || cell.slot().equals("addition");
+            if (kind == Kind.TIER && texturesPerWeapon()) {
+                weaponTarget = spec.name();
+                formScroll = 0;
+            }
+            if (button == 1) {
+                setRecipeSlot(at, cell.slot(), "");
+                changed();
+                rebuildWidgets();
+                return true;
+            }
+            changed();
+            rebuildWidgets();
+            String current = smithingSlot ? DefinitionFiles.string(json(), at + "." + cell.slot())
+                    : gridCell(at, Integer.parseInt(cell.slot()));
+            minecraft.setScreen(new PickerScreen(this, Component.translatable("screen.jaams_weaponry_ex.grid.pick"),
+                    withTokens(EditorValues.items()), this::drawIngredient, current, picked -> {
+                        setRecipeSlot(at, cell.slot(), picked);
+                        changed();
+                    }));
+            return true;
+        }
+        return false;
+    }
+
+    private void setRecipeSlot(String at, String slot, String value) {
+        if (slot.equals("template") || slot.equals("base") || slot.equals("addition")) {
+            DefinitionFiles.set(json(), at + "." + slot, value == null || value.isBlank() ? null : new JsonPrimitive(value));
+            return;
+        }
+        JsonArray grid = DefinitionFiles.array(json(), at + ".grid");
+        while (grid.size() < 9) {
+            grid.add("");
+        }
+        grid.set(Integer.parseInt(slot), new JsonPrimitive(value == null ? "" : value));
+    }
+
+    /** The weapon's own recipe written from the one it has now (its materials as tokens again). */
+    private JsonObject ownFrom(@Nullable JsonObject recipe, WeaponSpec spec) {
+        JsonObject own = new JsonObject();
+        if (recipe == null) {
+            own.addProperty("type", "shaped");
+            own.add("grid", emptyGrid());
+            return own;
+        }
+        String type = DefinitionFiles.string(recipe, "type");
+        if (type.contains("smithing")) {
+            own.addProperty("type", "smithing");
+            own.addProperty("template", token(valueOf(recipe.get("template"))));
+            own.addProperty("base", token(valueOf(recipe.get("base"))));
+            own.addProperty("addition", token(valueOf(recipe.get("addition"))));
+            return own;
+        }
+        own.addProperty("type", type.contains("shapeless") ? "shapeless" : "shaped");
+        JsonArray grid = new JsonArray();
+        for (JsonElement cell : craftingCells(recipe)) {
+            grid.add(token(valueOf(cell)));
+        }
+        own.add("grid", grid);
+        if (recipe.has("result") && recipe.get("result").isJsonObject()) {
+            int count = (int) DefinitionFiles.number(recipe.getAsJsonObject("result"), "count", 1);
+            if (count > 1) {
+                own.addProperty("count", count);
+            }
+        }
+        return own;
+    }
+
+    private static JsonArray emptyGrid() {
+        JsonArray grid = new JsonArray();
+        for (int i = 0; i < 9; i++) {
+            grid.add("");
+        }
+        return grid;
+    }
+
+    /** An item of the recipe back as the token it was made from (the tier's material, its double or heavy item). */
+    private String token(String value) {
+        if (value.isEmpty()) {
+            return value;
+        }
+        String material = DefinitionFiles.string(json(), "recipe.base_material").trim();
+        if (!material.isEmpty() && material.equals(value)) {
+            return "@raw";
+        }
+        TierDefinition def = definition();
+        if (def != null && def.base_mod) {
+            // The original mod's own material items ("jaams_weaponry:double_diamond").
+            ResourceLocation dbl = net.jaams.weaponry_ex.registry.BaseTiers.materialItem(def, "double");
+            ResourceLocation heavy = net.jaams.weaponry_ex.registry.BaseTiers.materialItem(def, "heavy");
+            if (dbl != null && value.equals(dbl.toString())) {
+                return "@double";
+            }
+            if (heavy != null && value.equals(heavy.toString())) {
+                return "@heavy";
+            }
+        }
+        if (def != null && def.hasMaterials()) {
+            String own = net.jaams.weaponry_ex.JaamsWeaponryExMod.ITEM_NAMESPACE + ":";
+            if (value.equals(own + def.doubleMaterialName())) {
+                return "@double";
+            }
+            if (value.equals(own + def.heavyMaterialName())) {
+                return "@heavy";
+            }
+        }
+        return value;
     }
 
     @Nullable
@@ -2669,6 +3725,8 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // The search keeps the keyboard only while it is what was clicked last.
+        searchFocus = searchBox != null && searchBox.isMouseOver(mouseX, mouseY);
         int visible = (list.h() - 4) / ROW;
         listBar.update(list, shown.size() * ROW, visible * ROW);
         if (listBar.mouseClicked(mouseX, mouseY, button)) {
@@ -2710,6 +3768,9 @@ public abstract class DefinitionEditorScreen extends EditorScreen {
         }
         if (button == 0 && selected != null && detailBox.contains(mouseX, mouseY)) {
             inHand = !inHand;
+            return true;
+        }
+        if (selected != null && (button == 0 || button == 1) && clickRecipe(mouseX, mouseY, button)) {
             return true;
         }
         if (selected != null && (button == 0 || button == 1)) {

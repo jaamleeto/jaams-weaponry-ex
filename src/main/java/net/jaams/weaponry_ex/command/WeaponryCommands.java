@@ -250,6 +250,8 @@ public final class WeaponryCommands {
         });
         // In singleplayer the client shares the definitions: its models and colours are built again too.
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> net.jaams.weaponry_ex.client.ClientReload::resources);
+        // Every other player's game takes the server's new values (its own come back when it leaves).
+        net.jaams.weaponry_ex.network.TierSync.sendToPlayers(server);
 
         int errors = 0;
         for (TierReport report : scan.reports()) {

@@ -128,22 +128,37 @@ public class TextureSection {
         WeaponTextures merged = (all == null ? new WeaponTextures() : all).merge(own);
 
         int color = merged.color != null ? TierProperties.parseColor(merged.color) : def.getColor();
-        String handleText = merged.handle_color != null ? merged.handle_color : def.properties.handle_color;
+        // The handle: the weapon's own colour, else the file's (General), else an old "every weapon" one.
+        String ownHandle = own == null || own == all ? null : blankToNull(own.handle_color);
+        String fileHandle = blankToNull(def.properties.handle_color);
+        String handleText = ownHandle != null ? ownHandle : fileHandle != null ? fileHandle
+                : all == null ? null : blankToNull(all.handle_color);
         Integer handleColor = handleText == null || handleText.isBlank() ? null : TierProperties.parseColor(handleText);
+        // A weapon whose default handle texture is grey (the single weapons) has a colour of its own for it: the one
+        // that gives back the original mod's wood, leather or grip.
+        Integer baseHandle = baseHandleColor(weapon);
         if (handleColor == null && def.properties.dyeable && "handle".equalsIgnoreCase(def.properties.dye_layer)) {
             // Dyes colour the handle: it is drawn from its grey copy, in a wood brown until it is dyed.
-            handleColor = DEFAULT_HANDLE;
+            handleColor = baseHandle != null ? baseHandle : DEFAULT_HANDLE;
         }
 
-        boolean wholeIcon = merged.icon != null;
-        String material = wholeIcon ? merged.icon : merged.material;
-        String handle = wholeIcon ? null : merged.handle;
-        boolean wholeHandheld = merged.handheld != null;
-        String handheldMaterial = wholeHandheld ? merged.handheld : merged.handheld_material;
-        String handheldHandle = wholeHandheld ? null : merged.handheld_handle;
+        // Only textures that are there count: an empty value, one that cannot be an id or a "custom:" one missing from
+        // the folder is as if it was not written (the default texture, tinted), never an empty or broken icon.
+        String icon = usable(merged.icon);
+        boolean wholeIcon = icon != null;
+        String material = wholeIcon ? icon : usable(merged.material);
+        String handle = wholeIcon ? null : usable(merged.handle);
+        String held = usable(merged.handheld);
+        boolean wholeHandheld = held != null;
+        String handheldMaterial = wholeHandheld ? held : usable(merged.handheld_material);
+        String handheldHandle = wholeHandheld ? null : usable(merged.handheld_handle);
 
         // A default texture is tinted (it is grey for that); a texture of one's own is drawn as it is, unless asked.
-        boolean tintMaterial = merged.tint_material != null ? merged.tint_material : material == null;
+        // The default texture is grey and is always tinted; only a texture of one's own can be drawn as it is.
+        boolean tintMaterial = material == null || (merged.tint_material != null ? merged.tint_material : false);
+        if (handleColor == null && baseHandle != null && handle == null) {
+            handleColor = baseHandle;
+        }
         boolean tintHandle = merged.tint_handle != null ? merged.tint_handle && handleColor != null
                 : handleColor != null && handle == null;
         String trailText = merged.trail_color != null ? merged.trail_color : def.properties.trail_color;
@@ -161,6 +176,38 @@ public class TextureSection {
                 tintMaterial, tintHandle, trail, palette, handlePalette, merged.mask, merged.handheld_mask);
     }
 
+    /** Where the default handle colours of the weapons with a grey handle texture are (weapon to "#RRGGBB"). */
+    public static final String BASE_HANDLE_COLORS = "assets/jaams_weaponry_ex/base_handle_colors.json";
+    @Nullable
+    private static volatile java.util.Map<String, Integer> baseHandleColors;
+
+    /**
+     * The colour the default handle of a weapon is drawn in when its texture is grey (null: its handle texture has its
+     * own colours). Read from the mod's jar, the same on the client and the server.
+     */
+    @Nullable
+    public static Integer baseHandleColor(String weapon) {
+        java.util.Map<String, Integer> colors = baseHandleColors;
+        if (colors == null) {
+            colors = new java.util.HashMap<>();
+            try (java.io.InputStream in = TextureSection.class.getClassLoader().getResourceAsStream(BASE_HANDLE_COLORS)) {
+                if (in != null) {
+                    com.google.gson.JsonObject json = com.google.gson.JsonParser.parseReader(
+                            new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                    for (java.util.Map.Entry<String, com.google.gson.JsonElement> entry : json.entrySet()) {
+                        if (entry.getValue().isJsonPrimitive()) {
+                            colors.put(entry.getKey(), TierProperties.parseColor(entry.getValue().getAsString()));
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                // Without the file every handle keeps the colours of its texture.
+            }
+            baseHandleColors = colors;
+        }
+        return colors.get(weapon);
+    }
+
     /** A palette as ARGB colours, darkest first; null when it has fewer than two. */
     @Nullable
     public static int[] palette(@Nullable List<String> colors) {
@@ -174,8 +221,31 @@ public class TextureSection {
     /** The texture of a material item, or null for the default one. */
     @Nullable
     public String material(boolean heavy) {
-        String value = heavy ? heavy_material : double_material;
+        return usable(heavy ? heavy_material : double_material);
+    }
+
+    /**
+     * A texture as written, when it can be used: null for an empty one, one that cannot be an id, and a "custom:" one
+     * whose file is not in the textures folder.
+     */
+    @Nullable
+    private static String blankToNull(@Nullable String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    @Nullable
+    public static String usable(@Nullable String texture) {
+        if (texture == null || texture.isBlank() || modelId(texture) == null) {
+            return null;
+        }
+        String value = texture.trim();
+        if (value.toLowerCase(Locale.ROOT).startsWith(CUSTOM_PREFIX)) {
+            String name = value.substring(CUSTOM_PREFIX.length()).toLowerCase(Locale.ROOT).replaceAll("\\.png$", "");
+            if (!net.jaams.weaponry_ex.pack.CustomTextures.has(name)) {
+                return null;
+            }
+        }
+        return value;
     }
 
     /**

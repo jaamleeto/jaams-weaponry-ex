@@ -8,6 +8,7 @@ import net.jaams.weaponry_ex.data.WeaponSpec;
 import net.jaams.weaponry_ex.registry.TieredItems.TierEntry;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import net.minecraft.resources.ResourceLocation;
@@ -114,12 +115,135 @@ public final class RecipeFactory {
         String namespace = def.baseNamespace();
         for (String name : names) {
             boolean ships = NAMESPACE.equals(namespace) ? net.jaams.weaponry_ex.pack.BaseLang.ships(name, true)
-                    : net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(new ResourceLocation(namespace, name));
+                    : net.jaams.weaponry_ex.registry.BaseTiers.registeredByBase(ResourceLocation.fromNamespaceAndPath(namespace, name));
             if (ships) {
                 return namespace + ":" + name;
             }
         }
         return null;
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // The recipes Jaam's Weaponry (and its addons) ship, for the tiers turned off and those registered without the
+    // mods they wait for
+    // --------------------------------------------------------------------------------------------
+
+    /** A recipe file of one of those mods: where it is ("ns:path", no ".json") and what it says. */
+    private record BaseRecipe(String path, JsonObject json) {
+    }
+
+    private static final java.util.Map<String, List<BaseRecipe>> BASE_RECIPES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Every recipe a mod ships in its jar (read once). */
+    private static List<BaseRecipe> baseRecipes(String namespace) {
+        return BASE_RECIPES.computeIfAbsent(namespace, ns -> {
+            List<BaseRecipe> out = new java.util.ArrayList<>();
+            try {
+                var info = net.minecraftforge.fml.ModList.get().getModFileById(ns);
+                java.nio.file.Path root = info == null ? null : info.getFile().findResource("data", ns, "recipes");
+                if (root == null || !java.nio.file.Files.isDirectory(root)) {
+                    return out;
+                }
+                try (var files = java.nio.file.Files.walk(root)) {
+                    for (java.nio.file.Path file : (Iterable<java.nio.file.Path>) files::iterator) {
+                        String name = root.relativize(file).toString().replace('\\', '/');
+                        if (!name.endsWith(".json")) {
+                            continue;
+                        }
+                        try {
+                            String text = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+                            if (text.startsWith("\uFEFF")) {
+                                text = text.substring(1);
+                            }
+                            out.add(new BaseRecipe(ns + ":" + name.substring(0, name.length() - 5),
+                                    com.google.gson.JsonParser.parseString(text).getAsJsonObject()));
+                        } catch (Exception e) {
+                            // A file that can not be read is left as it is.
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                JaamsWeaponryExMod.LOGGER.warn("Could not read the recipes of '{}'", ns, e);
+            }
+            return out;
+        });
+    }
+
+    /** The item a recipe makes ({"result": {"item"}}, {"result": "id"} or {"output": ...}), or null. */
+    @javax.annotation.Nullable
+    private static ResourceLocation resultOf(JsonObject recipe) {
+        for (String key : new String[] { "result", "output" }) {
+            JsonElement result = recipe.get(key);
+            if (result == null) {
+                continue;
+            }
+            if (result.isJsonPrimitive()) {
+                return ResourceLocation.tryParse(result.getAsString());
+            }
+            if (result.isJsonObject() && result.getAsJsonObject().has("item")) {
+                return ResourceLocation.tryParse(result.getAsJsonObject().get("item").getAsString());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A tier this mod registers although its mod would not: that mod's recipes of it wait for the same mod
+     * ("forge:mod_loaded"), so they are written again without the conditions that do not hold.
+     */
+    public static void withoutTheirConditions(GeneratedPack resources, TierDefinition def) {
+        for (BaseRecipe recipe : baseRecipes(def.baseNamespace())) {
+            ResourceLocation result = resultOf(recipe.json());
+            if (result == null || !net.jaams.weaponry_ex.registry.BaseTiers.belongsTo(def, result.getNamespace(), result.getPath())
+                    || !recipe.json().has("conditions") || !recipe.json().get("conditions").isJsonArray()) {
+                continue;
+            }
+            JsonArray kept = new JsonArray();
+            boolean changed = false;
+            for (JsonElement condition : recipe.json().getAsJsonArray("conditions")) {
+                if (condition.isJsonObject() && "forge:mod_loaded".equals(string(condition.getAsJsonObject(), "type"))
+                        && !net.minecraftforge.fml.ModList.get().isLoaded(string(condition.getAsJsonObject(), "modid"))) {
+                    changed = true;
+                    continue;
+                }
+                kept.add(condition);
+            }
+            if (!changed) {
+                continue;
+            }
+            JsonObject copy = recipe.json().deepCopy();
+            if (kept.isEmpty()) {
+                copy.remove("conditions");
+            } else {
+                copy.add("conditions", kept);
+            }
+            put(resources, recipe.path(), copy);
+        }
+    }
+
+    /** A tier turned off: every recipe its mod has for its weapons and materials, turned off. */
+    public static void turnedOff(GeneratedPack resources, TierDefinition def) {
+        for (BaseRecipe recipe : baseRecipes(def.baseNamespace())) {
+            ResourceLocation result = resultOf(recipe.json());
+            if (result != null && net.jaams.weaponry_ex.registry.BaseTiers.belongsTo(def, result.getNamespace(), result.getPath())) {
+                put(resources, recipe.path(), never());
+            }
+        }
+    }
+
+    private static JsonObject never() {
+        JsonObject off = new JsonObject();
+        JsonArray conditions = new JsonArray();
+        JsonObject never = new JsonObject();
+        never.addProperty("type", "forge:false");
+        conditions.add(never);
+        off.add("conditions", conditions);
+        return off;
+    }
+
+    private static String string(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
     }
 
     /** The base mod's recipes of the weapons a tier leaves out, turned off (a recipe whose condition is false). */
@@ -397,7 +521,7 @@ public final class RecipeFactory {
         String extended = net.jaams.weaponry_ex.data.TierUpgrades.extendedTier(baseTier);
         String baseItem = extended != null ? OWN + ":" + extended + "_" + registryName(spec) : NAMESPACE + ":" + basePath;
         boolean baseExists = extended != null
-                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(new net.minecraft.resources.ResourceLocation(baseItem))
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(net.minecraft.resources.ResourceLocation.parse(baseItem))
                 : baseItemExists(basePath);
         if (!baseExists) {
 
